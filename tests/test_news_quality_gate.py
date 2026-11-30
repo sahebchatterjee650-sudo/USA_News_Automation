@@ -12,6 +12,12 @@ class NewsQualityGateTests(unittest.TestCase):
     def test_thanksgiving_storm_is_weather(self):
         self.assertEqual(classify_category("Millions clean up after massive Thanksgiving storms on East Coast"), "WEATHER & CLIMATE")
 
+    def test_ice_detention_is_immigration_policy(self):
+        self.assertEqual(classify_category("Linares in ICE detention and facing deportation"), "IMMIGRATION & POLICY")
+
+    def test_coonhound_story_is_human_interest(self):
+        self.assertEqual(classify_category("Rocker the coonhound nabs Best in Show"), "HUMAN INTEREST")
+
     def test_unrelated_trend_is_not_matched_by_one_shared_place(self):
         self.assertEqual(trend_relevance("Texas midterm election results", "Texas tech basketball"), 0.0)
 
@@ -50,6 +56,7 @@ class NewsQualityGateTests(unittest.TestCase):
         source = Path("main.py").read_text(encoding="utf-8")
         self.assertIn("include ONE brief, natural", source)
         self.assertIn("After the core explanation (not in the opening hook)", source)
+        self.assertIn("fact-based hook of 5-9 words", source)
 
     def test_original_narration_rejects_verbatim_source_copy(self):
         from news_quality_gate import validate_original_narration
