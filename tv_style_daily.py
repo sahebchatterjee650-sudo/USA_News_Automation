@@ -179,7 +179,7 @@ async def main():
     if not 15 <= duration <= 60:
         raise RuntimeError(f"Narration duration {duration:.1f}s outside 15-60s; skipping.")
     write_phrase_captions(script, duration, srt)
-    subtitle_filter = "subtitles=captions.srt"
+    subtitle_filter = "subtitles=filename=tv_anchor_output/captions.srt"
     subprocess.run([
         "ffmpeg", "-y", "-loop", "1", "-i", str(still), "-i", str(audio),
         "-vf", f"scale=1080:1920,zoompan=z='min(zoom+0.00025,1.04)':d=1:s=1080x1920:fps=25,{subtitle_filter}",
