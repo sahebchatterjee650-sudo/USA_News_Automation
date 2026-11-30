@@ -1251,7 +1251,7 @@ def create_background(headline, index, news_image=None, output_path=None):
     if news_image is not None and Path(news_image).exists():
         try:
             photo = Image.open(news_image).convert("RGB")
-            photo = ImageOps.fit(photo, (960, 880),
+            photo = ImageOps.fit(photo, (960, 640),
                                  method=Image.Resampling.LANCZOS,
                                  centering=(0.5, 0.42))
             background.paste(photo, (60, 390))
@@ -1299,9 +1299,9 @@ def create_background(headline, index, news_image=None, output_path=None):
                            fill=(180, 28, 48))
     draw.text((284, 1380), "WHAT YOU NEED TO KNOW",
               font=get_font(25, True), fill="white", anchor="mm")
-    draw.text((540, 1500), "CLEAR FACTS. IMPORTANT STORIES.",
+    draw.text((540, 1490), "CLEAR FACTS. IMPORTANT STORIES.",
               font=get_font(29, True), fill=(225, 235, 248), anchor="mm")
-    draw.text((540, 1580), "FOLLOW DIGITAL ORBIT",
+    draw.text((540, 1660), "FOLLOW DIGITAL ORBIT",
               font=get_font(34, True), fill=accent, anchor="mm")
     draw.text((540, 1740), "INDEPENDENT NEWS BRIEFING",
               font=get_font(23, True), fill=(170, 190, 210), anchor="mm")
@@ -1797,7 +1797,7 @@ def make_video(headline, script, index, news_image=None, summary=""):
         "drawtext=text='WHAT YOU NEED TO KNOW':"
         "fontfile='/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf':"
         "fontsize=39:fontcolor=white:"
-        "x='-tw+min(t/0.45\\,1)*135':y=1340,"
+        "x='-tw+min(t/0.45\\,1)*(tw+135)':y=1340,"
         "drawbox=x=0:y=230:w='min(t/0.8\\,1)*1080':h=7:"
         "color=0x19AAE1@1:t=fill"
     )
@@ -1811,7 +1811,7 @@ def make_video(headline, script, index, news_image=None, summary=""):
         f"drawtext=textfile='{ticker_file}':reload=0:"
         "fontfile='/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf':"
         "fontsize=30:fontcolor=white:box=1:boxcolor=0x07172D@1:"
-        "boxborderw=18:x='w-mod(t*170\\,w+tw)':y=1740"
+        "boxborderw=18:x='w-mod(t*170\\,w+tw)':y=1830"
     )
     video_filter += "," + lower_third_filter + "," + ticker_filter
     audio_filter = "highpass=f=75,loudnorm=I=-16:TP=-1.5:LRA=11"
