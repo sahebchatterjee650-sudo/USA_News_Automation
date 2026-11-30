@@ -362,6 +362,22 @@ def score_viral_opportunity(entry):
         score += min(20, 8 + (len(matched_impact) - 1) * 4)
         reasons.append("public impact")
 
+    # Seven-day watch-time experiment: small, capped editorial boosts only.
+    # The supplied Studio screenshot reports absolute watch hours, not
+    # per-view retention, so these weights test a balanced mix; they do not
+    # claim that any category is proven to perform better.
+    from news_quality_gate import classify_category
+    category = classify_category(headline)
+    experiment_bonus = {
+        "IMMIGRATION & POLICY": 4,
+        "WORLD NEWS": 3,
+        "HUMAN INTEREST": 2,
+        "PUBLIC SAFETY": 2,
+    }.get(category, 0)
+    if experiment_bonus:
+        score += experiment_bonus
+        reasons.append(f"7-day watch-time experiment: {category} (+{experiment_bonus})")
+
     # Specific names, figures or dates make a headline easier to understand.
     if re.search(r"\d", headline):
         score += 8
@@ -1156,6 +1172,8 @@ def get_category_accent(category):
         "US POLITICS": (255, 75, 95),
         "BUSINESS & ECONOMY": (65, 220, 165),
         "PUBLIC SAFETY": (255, 155, 55),
+        "IMMIGRATION & POLICY": (255, 105, 120),
+        "HUMAN INTEREST": (90, 205, 160),
         "WORLD NEWS": (170, 135, 255),
         "WEATHER & CLIMATE": (70, 190, 235),
         "SPORTS": (255, 195, 65),
@@ -2053,7 +2071,8 @@ Use ONLY facts explicitly supported by the source material below. Do not add out
 facts, predictions, invented consequences, quotes, motives, or numbers.
 
 Structure:
-1) Open with a specific, curiosity-building hook tied to the reported development.
+1) Make the first spoken sentence a specific, fact-based hook of 5-9 words.
+   State the development immediately; create curiosity without hype or a misleading tease.
 2) Explain what happened in clear, natural spoken English.
 3) Explain why it matters ONLY if the source gives enough information; otherwise say
    what is still unknown or what confirmed next step the source reports.
