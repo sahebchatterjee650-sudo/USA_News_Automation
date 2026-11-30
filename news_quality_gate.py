@@ -12,10 +12,12 @@ from pathlib import Path
 CATEGORY_RULES = [
     ("WEATHER & CLIMATE", ("thanksgiving storm", "storm", "storms", "hurricane", "weather", "flood", "flooding", "rain", "snow", "heat wave", "tornado", "climate")),
     ("BUSINESS & ECONOMY", ("black friday", "cyber monday", "discount", "discounts", "shopping", "retail", "consumer", "price", "prices", "sale", "sales", "market", "stock", "economy", "inflation", "jobs", "company", "business", "earnings", "tariff")),
+    ("IMMIGRATION & POLICY", ("ice detention", "ice", "immigration", "deportation", "deport", "border patrol", "asylum", "detention")),
     ("US POLITICS", ("election", "midterm", "president", "trump", "biden", "congress", "senate", "democrat", "republican", "governor", "white house", "campaign", "ballot", "voting", "politics")),
     ("LAW & COURTS", ("judge", "court", "lawsuit", "ruling", "supreme court", "legal", "indictment", "prosecutor", "sentencing", "appeal")),
     ("TECH & AI", ("artificial intelligence", "technology", "tech", "cyber", "hacker", "nvidia", "software", "semiconductor", "chipmaker", "data breach")),
     ("PUBLIC SAFETY", ("explosion", "blast", "fire", "police", "shooting", "attack", "emergency", "rescue", "crash", "injured", "killed", "safety")),
+    ("HUMAN INTEREST", ("coonhound", "best in show", "animal shelter", "adoption", "dog", "cat", "pet", "animal")),
     ("TRAVEL & TRANSPORT", ("airport", "airline", "flight", "plane", "rail", "road", "traffic", "travel", "transport", "delays")),
     ("SPORTS", ("nfl", "nba", "mlb", "soccer", "football", "basketball", "baseball", "coach", "quarterback", "playoff", "game", "team")),
     ("WORLD NEWS", ("ukraine", "russia", "iran", "israel", "gaza", "nato", "zelensky", "putin", "warship", "diplomacy", "international")),
