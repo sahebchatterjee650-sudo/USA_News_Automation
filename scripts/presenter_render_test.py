@@ -375,7 +375,7 @@ def main():
     print("LIPSYNC_STATUS=" + ("PASS" if lip_duration is not None else "SKIPPED_DEPENDENCY_UNAVAILABLE"))
     if lip_duration is not None:
         print(f"PASS_LIPSYNC_DURATION={lip_duration:.2f}")
-    print(f"PASS_REAL_FOOTAGE_PROVIDER={attribution['provider']}")
+    print(f"PASS_HYBRID_VISUAL_PROVIDER={attribution['provider']}")
     print(f"PASS_FINAL_VIDEO={FINAL}")
     print(f"PASS_FINAL_DURATION={probe_duration(FINAL):.2f}")
     print(f"ATTRIBUTION_FILE={ATTRIBUTION}")
