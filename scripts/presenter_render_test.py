@@ -322,13 +322,16 @@ def compose_final(lipsync_available):
         raise RuntimeError("Final hybrid MP4 duration is outside 9-11 seconds")
 
 def main():
-    portrait = make_presenter()
+    portrait, presenter_generated = make_presenter()
     asyncio.run(make_voice())
-    lip_duration = make_lipsync()
+    lip_duration = make_lipsync() if presenter_generated else None
+    if not presenter_generated:
+        print("SKIP_LIPSYNC: no photorealistic AI presenter available for a valid talking-head test.")
     attribution = make_real_broll()
     compose_final(lipsync_available=lip_duration is not None)
-    print(f"PASS_PRESENTER_IMAGE={portrait.size}")
-    print("LIPSYNC_STATUS=" + ("PASS" if lip_duration is not None else "SKIPPED_FREE_SPACE_UNAVAILABLE"))
+    print(f"PRESENTER_IMAGE_SIZE={portrait.size}")
+    print("AI_PRESENTER_STATUS=" + ("PASS" if presenter_generated else "SKIPPED_FREE_QUOTA_UNAVAILABLE"))
+    print("LIPSYNC_STATUS=" + ("PASS" if lip_duration is not None else "SKIPPED_DEPENDENCY_UNAVAILABLE"))
     if lip_duration is not None:
         print(f"PASS_LIPSYNC_DURATION={lip_duration:.2f}")
     print(f"PASS_REAL_FOOTAGE_PROVIDER={attribution['provider']}")
