@@ -70,32 +70,68 @@ async def make_voice():
     await communicate.save(str(AUDIO))
 
 def make_lipsync():
-    # Public Hugging Face ZeroGPU Space. Shared quota/queue is best-effort;
-    # no paid endpoint or API key is configured.
-    client = Client("henrybit/SadTalker-Demo", verbose=False)
-    result = client.predict(
-        handle_file(str(PORTRAIT)),
-        handle_file(str(AUDIO)),
-        "crop", False, 0, 1.0,
-        api_name="/generate"
-    )
-    output = result[0] if isinstance(result, (tuple, list)) else result
-    if isinstance(output, dict):
-        output = output.get("path") or output.get("video") or output.get("url")
-    if not output:
-        raise RuntimeError("SadTalker Space returned no talking-head video")
-    if isinstance(output, str) and output.startswith("http"):
-        response = requests.get(output, timeout=90)
-        response.raise_for_status()
-        LIPSYNC.write_bytes(response.content)
-    else:
+    """Attempt free public lip-sync only when the Space is healthy; never block the footage test."""
+    space_id = os.getenv("SADTALKER_SPACE", "henrybit/SadTalker-Demo").strip()
+    status_url = "https://huggingface.co/api/spaces/" + space_id
+    try:
+        status = requests.get(status_url, timeout=15)
+        status.raise_for_status()
+        stage = (status.json().get("runtime") or {}).get("stage", "UNKNOWN")
+        print(f"SADTALKER_SPACE={space_id} RUNTIME_STAGE={stage}")
+        if stage in {"PAUSED", "SLEEPING", "BUILD_ERROR", "RUNTIME_ERROR"}:
+            print("SKIP_LIPSYNC: public Space is not ready; do not retry a paused service.")
+            return None
+    except Exception as error:
+        print("SKIP_LIPSYNC: unable to verify public Space status:", str(error)[:220])
+        return None
+
+    try:
+        client = Client(space_id, verbose=False)
+        api = client.view_api(return_format="dict")
+        named = api.get("named_endpoints", {})
+        endpoint = "/generate" if "/generate" in named else next(iter(named), None)
+        if not endpoint:
+            print("SKIP_LIPSYNC: Space exposes no named generation endpoint.")
+            return None
+        print("SADTALKER_ENDPOINT_SELECTED:", endpoint)
+        result = client.predict(
+            handle_file(str(PORTRAIT)),
+            handle_file(str(AUDIO)),
+            api_name=endpoint
+        )
+        candidates = result if isinstance(result, (tuple, list)) else [result]
+        output = None
+        for candidate in candidates:
+            if isinstance(candidate, dict):
+                candidate = candidate.get("path") or candidate.get("video") or candidate.get("url")
+            if isinstance(candidate, str) and candidate.startswith("http"):
+                response = requests.get(candidate, timeout=90)
+                response.raise_for_status()
+                temp_path = OUT / "sadtalker_result_download"
+                temp_path.write_bytes(response.content)
+                candidate = str(temp_path)
+            if isinstance(candidate, str) and Path(candidate).is_file():
+                output = candidate
+                break
+        if not output:
+            print("SKIP_LIPSYNC: Space returned no downloadable video output.")
+            return None
         shutil.copy2(output, LIPSYNC)
-    if not LIPSYNC.exists() or LIPSYNC.stat().st_size < 50000:
-        raise RuntimeError("Lip-sync output is missing or unexpectedly small")
-    duration = probe_duration(LIPSYNC)
-    if duration < 4:
-        raise RuntimeError(f"Lip-sync output too short: {duration:.2f}s")
-    return duration
+        if LIPSYNC.stat().st_size < 50000:
+            print("SKIP_LIPSYNC: output file is unexpectedly small.")
+            LIPSYNC.unlink(missing_ok=True)
+            return None
+        duration = probe_duration(LIPSYNC)
+        if duration < 4:
+            print(f"SKIP_LIPSYNC: output too short ({duration:.2f}s).")
+            LIPSYNC.unlink(missing_ok=True)
+            return None
+        print(f"PASS_LIPSYNC_DURATION={duration:.2f}")
+        return duration
+    except Exception as error:
+        print("SKIP_LIPSYNC: public free Space failed:", str(error)[:350])
+        LIPSYNC.unlink(missing_ok=True)
+        return None
 
 def download_pexels(query):
     api_key = os.getenv("PEXELS_API_KEY", "").strip()
@@ -207,17 +243,30 @@ def make_real_broll():
     )
     return attribution
 
-def compose_final():
-    # Re-encode talking head to a vertical, browser-compatible track.
+def compose_final(lipsync_available):
     talking = OUT / "presenter_vertical.mp4"
-    run([
-        "ffmpeg", "-y", "-i", str(LIPSYNC), "-t", "6",
-        "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,"
-               "crop=1080:1920,setsar=1,fps=25,format=yuv420p",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
-        "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(talking)
-    ])
-    # Keep presenter audio through the footage cut so the story continues naturally.
+    if lipsync_available:
+        source = LIPSYNC
+        run([
+            "ffmpeg", "-y", "-i", str(source), "-t", "6",
+            "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,"
+                   "crop=1080:1920,setsar=1,fps=25,format=yuv420p",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+            "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(talking)
+        ])
+    else:
+        # Explicitly label the presenter as a still-image fallback; never claim lip-sync.
+        still = OUT / "presenter_still_fallback.mp4"
+        run([
+            "ffmpeg", "-y", "-loop", "1", "-i", str(PORTRAIT), "-i", str(AUDIO),
+            "-t", "5",
+            "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,"
+                   "crop=1080:1920,zoompan=z='min(zoom+0.0005,1.04)':d=1:s=1080x1920:fps=25,format=yuv420p",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+            "-c:a", "aac", "-b:a", "160k", "-shortest", str(still)
+        ])
+        source = still
+        shutil.copy2(still, talking)
     combined = OUT / "combined.mp4"
     run([
         "ffmpeg", "-y", "-i", str(talking), "-i", str(BROLL),
@@ -240,9 +289,11 @@ def main():
     asyncio.run(make_voice())
     lip_duration = make_lipsync()
     attribution = make_real_broll()
-    compose_final()
+    compose_final(lipsync_available=lip_duration is not None)
     print(f"PASS_PRESENTER_IMAGE={portrait.size}")
-    print(f"PASS_LIPSYNC_DURATION={lip_duration:.2f}")
+    print("LIPSYNC_STATUS=" + ("PASS" if lip_duration is not None else "SKIPPED_FREE_SPACE_UNAVAILABLE"))
+    if lip_duration is not None:
+        print(f"PASS_LIPSYNC_DURATION={lip_duration:.2f}")
     print(f"PASS_REAL_FOOTAGE_PROVIDER={attribution['provider']}")
     print(f"PASS_FINAL_VIDEO={FINAL}")
     print(f"PASS_FINAL_DURATION={probe_duration(FINAL):.2f}")
