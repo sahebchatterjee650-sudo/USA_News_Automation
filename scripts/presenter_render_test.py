@@ -1,100 +1,252 @@
 from pathlib import Path
+import asyncio
+import json
+import os
+import shutil
 import subprocess
-from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
-from gradio_client import Client
+import tempfile
+import time
+from urllib.parse import quote
+
+import requests
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+from gradio_client import Client, handle_file
+import edge_tts
 
 OUT = Path("presenter-test-output")
 OUT.mkdir(exist_ok=True)
-portrait_path = OUT / "ai_presenter.jpg"
-studio_path = OUT / "studio_frame.png"
-broll_path = OUT / "cinematic_broll.png"
-video_path = OUT / "digital_orbit_presenter_test.mp4"
+PORTRAIT = OUT / "ai_presenter.jpg"
+AUDIO = OUT / "presenter_voice.mp3"
+LIPSYNC = OUT / "presenter_lipsync.mp4"
+BROLL_SOURCE = OUT / "licensed_cinematic_source"
+BROLL = OUT / "licensed_cinematic_broll.mp4"
+FINAL = OUT / "digital_orbit_hybrid_lipsync_test.mp4"
+ATTRIBUTION = OUT / "footage_attribution.txt"
+HEADLINE = "Washington policy update"
 
-prompt = (
-    "Photorealistic fictional adult female American television news anchor, "
-    "short neat chestnut brown hair, cobalt blue professional blazer, seated "
-    "behind a modern newsroom desk, hands naturally resting, looking at camera, "
-    "calm confident expression, realistic skin texture, natural human proportions, "
-    "modern blue and red broadcast studio with subtle world map screens, medium "
-    "waist-up portrait, vertical 9:16 composition, no text, no logos, no watermark, "
-    "not resembling any real person."
-)
-client = Client("mrfakename/Z-Image-Turbo", verbose=False)
-result = client.predict(
-    prompt=prompt, height=1344, width=768, num_inference_steps=9,
-    seed=20261201, randomize_seed=False, api_name="/generate_image"
-)
-generated = result[0] if isinstance(result, (tuple, list)) else result
-if isinstance(generated, dict):
-    generated = generated.get("path") or generated.get("url")
-if not generated:
-    raise RuntimeError("Hugging Face Space returned no image")
-portrait = generated.convert("RGB") if isinstance(generated, Image.Image) else Image.open(generated).convert("RGB")
-if portrait.width < 512 or portrait.height < 768:
-    raise RuntimeError(f"Unexpected presenter dimensions: {portrait.size}")
-portrait.save(portrait_path, quality=94)
+def run(cmd):
+    subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
-W, H = 1080, 1920
-font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-def font(size):
-    return ImageFont.truetype(font_path, size)
-studio = Image.new("RGB", (W, H), (5, 15, 34))
-d = ImageDraw.Draw(studio)
-for y in range(H):
-    c = int(10 + 22 * y / H)
-    d.line((0, y, W, y), fill=(5, c, 35 + c))
-d.rectangle((0, 0, W, 235), fill=(115, 8, 27))
-d.text((48, 45), "DIGITAL ORBIT", font=font(62), fill="white")
-d.text((52, 132), "USA NEWS  /  LIVE UPDATE", font=font(30), fill=(105, 220, 255))
-d.rectangle((0, 240, W, 252), fill=(20, 175, 225))
-photo = ImageOps.fit(portrait, (730, 1320), method=Image.Resampling.LANCZOS, centering=(0.55, 0.42))
-studio.paste(photo, (330, 290))
-d = ImageDraw.Draw(studio)
-d.rectangle((0, 290, 340, 1610), fill=(7, 20, 43))
-d.text((40, 390), "BREAKING", font=font(42), fill=(80, 210, 250))
-d.text((40, 450), "NEWS", font=font(62), fill="white")
-for i, line in enumerate(["WASHINGTON", "LATEST", "UPDATE"]):
-    d.text((40, 600 + i*72), line, font=font(34), fill=(238, 242, 248))
-d.rectangle((0, 1640, W, 1810), fill=(150, 10, 34))
-d.text((44, 1685), "DIGITAL ORBIT  •  CLEAR US NEWS", font=font(34), fill="white")
-d.text((44, 1740), "AI presenter layout preview", font=font(26), fill=(235, 235, 240))
-studio.save(studio_path)
+def probe_duration(path):
+    result = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+         "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
+        check=True, capture_output=True, text=True
+    )
+    return float(result.stdout.strip())
 
-# A separate cinematic-style visual beat tests scene switching and movement.
-broll = portrait.filter(ImageFilter.GaussianBlur(18)).resize((W, H))
-overlay = Image.new("RGBA", (W, H), (4, 12, 28, 155))
-broll = Image.alpha_composite(broll.convert("RGBA"), overlay)
-bd = ImageDraw.Draw(broll)
-bd.rectangle((0, 0, W, 230), fill=(110, 8, 26, 235))
-bd.text((55, 65), "THE STORY BEHIND THE HEADLINE", font=font(40), fill="white")
-bd.text((55, 820), "CINEMATIC VISUAL BEAT", font=font(44), fill=(130, 225, 255))
-bd.text((55, 900), "Studio-to-story transition preview", font=font(30), fill="white")
-broll.convert("RGB").save(broll_path)
+def make_presenter():
+    prompt = (
+        "Photorealistic fictional adult female American television news anchor, "
+        "short neat chestnut brown hair, cobalt blue professional blazer, seated "
+        "behind a modern newsroom desk, hands naturally resting, looking at camera, "
+        "calm confident expression, realistic skin texture, natural human proportions, "
+        "modern blue and red broadcast studio with subtle world map screens, medium "
+        "waist-up portrait, vertical 9:16 composition, no text, no logos, no watermark, "
+        "not resembling any real person."
+    )
+    client = Client("mrfakename/Z-Image-Turbo", verbose=False)
+    result = client.predict(
+        prompt=prompt, height=1344, width=768, num_inference_steps=9,
+        seed=20261201, randomize_seed=False, api_name="/generate_image"
+    )
+    image_ref = result[0] if isinstance(result, (tuple, list)) else result
+    if isinstance(image_ref, dict):
+        image_ref = image_ref.get("path") or image_ref.get("url")
+    if not image_ref:
+        raise RuntimeError("AI presenter image Space returned no output")
+    image = image_ref.convert("RGB") if isinstance(image_ref, Image.Image) else Image.open(image_ref).convert("RGB")
+    if image.width < 512 or image.height < 768:
+        raise RuntimeError(f"Presenter image is too small: {image.size}")
+    image.save(PORTRAIT, quality=94)
+    return image
 
-def render_segment(image, output, seconds):
-    subprocess.run([
-        "ffmpeg", "-y", "-loop", "1", "-i", str(image), "-t", str(seconds),
-        "-vf", "scale=1080:1920,zoompan=z='min(zoom+0.0007,1.06)':d=1:s=1080x1920:fps=25,format=yuv420p",
-        "-r", "25", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-        str(output)
-    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+async def make_voice():
+    text = (
+        "Here is the latest update from Washington. Lawmakers are reviewing a new policy proposal. "
+        "We are following the confirmed details and will bring you verified developments."
+    )
+    communicate = edge_tts.Communicate(text, "en-US-JennyNeural", rate="-3%")
+    await communicate.save(str(AUDIO))
 
-s1, s2 = OUT / "presenter.mp4", OUT / "cinematic.mp4"
-render_segment(studio_path, s1, 5)
-render_segment(broll_path, s2, 5)
-concat = OUT / "concat.txt"
-concat.write_text(f"file '{s1.resolve()}'\nfile '{s2.resolve()}'\n", encoding="utf-8")
-subprocess.run([
-    "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat),
-    "-c", "copy", "-movflags", "+faststart", str(video_path)
-], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-probe = subprocess.run([
-    "ffprobe", "-v", "error", "-show_entries", "format=duration",
-    "-of", "default=noprint_wrappers=1:nokey=1", str(video_path)
-], check=True, capture_output=True, text=True)
-duration = float(probe.stdout.strip())
-if not 9.0 <= duration <= 11.0:
-    raise RuntimeError(f"Unexpected MP4 duration: {duration}")
-print(f"TEST_VIDEO={video_path}")
-print(f"DURATION_SECONDS={duration:.2f}")
-print(f"PRESENTER_SIZE={portrait.size}")
+def make_lipsync():
+    # Public Hugging Face ZeroGPU Space. Shared quota/queue is best-effort;
+    # no paid endpoint or API key is configured.
+    client = Client("henrybit/SadTalker-Demo", verbose=False)
+    result = client.predict(
+        handle_file(str(PORTRAIT)),
+        handle_file(str(AUDIO)),
+        "crop", False, 0, 1.0,
+        api_name="/generate"
+    )
+    output = result[0] if isinstance(result, (tuple, list)) else result
+    if isinstance(output, dict):
+        output = output.get("path") or output.get("video") or output.get("url")
+    if not output:
+        raise RuntimeError("SadTalker Space returned no talking-head video")
+    if isinstance(output, str) and output.startswith("http"):
+        response = requests.get(output, timeout=90)
+        response.raise_for_status()
+        LIPSYNC.write_bytes(response.content)
+    else:
+        shutil.copy2(output, LIPSYNC)
+    if not LIPSYNC.exists() or LIPSYNC.stat().st_size < 50000:
+        raise RuntimeError("Lip-sync output is missing or unexpectedly small")
+    duration = probe_duration(LIPSYNC)
+    if duration < 4:
+        raise RuntimeError(f"Lip-sync output too short: {duration:.2f}s")
+    return duration
+
+def download_pexels(query):
+    api_key = os.getenv("PEXELS_API_KEY", "").strip()
+    if not api_key:
+        return None
+    response = requests.get(
+        "https://api.pexels.com/v1/videos/search",
+        headers={"Authorization": api_key},
+        params={"query": query, "per_page": 8, "orientation": "portrait"},
+        timeout=30
+    )
+    response.raise_for_status()
+    videos = response.json().get("videos", [])
+    for video in videos:
+        files = sorted(
+            video.get("video_files", []),
+            key=lambda f: (f.get("width", 0) * f.get("height", 0), f.get("file_type") == "video/mp4"),
+            reverse=True
+        )
+        for item in files:
+            link = item.get("link")
+            if not link or item.get("file_type") not in ("video/mp4", "video/webm"):
+                continue
+            r = requests.get(link, timeout=60)
+            r.raise_for_status()
+            if len(r.content) > 100000:
+                BROLL_SOURCE.write_bytes(r.content)
+                user = video.get("user", {})
+                return {
+                    "provider": "Pexels",
+                    "title": video.get("url", "Pexels video"),
+                    "creator": user.get("name", "Unknown"),
+                    "page": video.get("url", "https://www.pexels.com"),
+                    "license": "Pexels License",
+                }
+    return None
+
+def download_commons(query):
+    api = "https://commons.wikimedia.org/w/api.php"
+    params = {
+        "action": "query", "format": "json", "generator": "search",
+        "gsrnamespace": 6, "gsrsearch": f"filetype:video {query}",
+        "gsrlimit": 12, "prop": "imageinfo", "iiprop": "url|extmetadata",
+        "iiurlwidth": 1000
+    }
+    response = requests.get(
+        api, params=params,
+        headers={"User-Agent": "DigitalOrbitHybridTest/1.0 (video attribution and reuse review)"},
+        timeout=30
+    )
+    response.raise_for_status()
+    pages = response.json().get("query", {}).get("pages", {})
+    for page in pages.values():
+        info = (page.get("imageinfo") or [{}])[0]
+        meta = info.get("extmetadata", {})
+        license_name = (meta.get("LicenseShortName", {}).get("value") or "").strip()
+        license_url = (meta.get("LicenseUrl", {}).get("value") or "").strip()
+        artist = (meta.get("Artist", {}).get("value") or "Unknown").replace("<", "").replace(">", "")
+        reusable = (
+            "CC BY" in license_name or "CC BY-SA" in license_name
+            or "CC0" in license_name or "Public domain" in license_name
+            or "Public Domain" in license_name
+        )
+        if not reusable:
+            continue
+        url = info.get("url", "")
+        mime = info.get("mime", "")
+        if not url or not (mime.startswith("video/") or url.lower().endswith((".webm", ".ogv", ".mp4"))):
+            continue
+        r = requests.get(url, timeout=90)
+        r.raise_for_status()
+        if len(r.content) < 100000:
+            continue
+        BROLL_SOURCE.write_bytes(r.content)
+        return {
+            "provider": "Wikimedia Commons",
+            "title": page.get("title", "Commons video"),
+            "creator": artist,
+            "page": info.get("descriptionurl", ""),
+            "license": license_name,
+            "license_url": license_url,
+        }
+    return None
+
+def make_real_broll():
+    BROLL_SOURCE.unlink(missing_ok=True)
+    # Prefer a direct free stock video API when the owner has already configured
+    # a key; otherwise use Commons' freely licensed video files.
+    attribution = download_pexels("Washington DC United States Capitol city government")
+    if not attribution:
+        attribution = download_commons("Washington DC United States Capitol")
+    if not attribution:
+        raise RuntimeError(
+            "No verified, reusable real video footage was found. "
+            "No blurred still-image substitute will be used."
+        )
+    run([
+        "ffmpeg", "-y", "-i", str(BROLL_SOURCE), "-t", "6",
+        "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,"
+               "crop=1080:1920,setsar=1,fps=25,format=yuv420p",
+        "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+        "-movflags", "+faststart", str(BROLL)
+    ])
+    if probe_duration(BROLL) < 3:
+        raise RuntimeError("Downloaded real footage was shorter than 3 seconds")
+    ATTRIBUTION.write_text(
+        "\n".join(f"{k}: {v}" for k, v in attribution.items()) + "\n",
+        encoding="utf-8"
+    )
+    return attribution
+
+def compose_final():
+    # Re-encode talking head to a vertical, browser-compatible track.
+    talking = OUT / "presenter_vertical.mp4"
+    run([
+        "ffmpeg", "-y", "-i", str(LIPSYNC), "-t", "6",
+        "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,"
+               "crop=1080:1920,setsar=1,fps=25,format=yuv420p",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+        "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(talking)
+    ])
+    # Keep presenter audio through the footage cut so the story continues naturally.
+    combined = OUT / "combined.mp4"
+    run([
+        "ffmpeg", "-y", "-i", str(talking), "-i", str(BROLL),
+        "-filter_complex",
+        "[0:v]trim=0:5,setpts=PTS-STARTPTS[v0];"
+        "[1:v]trim=0:5,setpts=PTS-STARTPTS[v1];"
+        "[v0][v1]concat=n=2:v=1:a=0[v];"
+        "[0:a]apad,atrim=0:10[a]",
+        "-map", "[v]", "-map", "[a]", "-t", "10",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+        "-c:a", "aac", "-b:a", "160k", "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart", str(combined)
+    ])
+    shutil.copy2(combined, FINAL)
+    if not 9 <= probe_duration(FINAL) <= 11:
+        raise RuntimeError("Final hybrid MP4 duration is outside 9-11 seconds")
+
+def main():
+    portrait = make_presenter()
+    asyncio.run(make_voice())
+    lip_duration = make_lipsync()
+    attribution = make_real_broll()
+    compose_final()
+    print(f"PASS_PRESENTER_IMAGE={portrait.size}")
+    print(f"PASS_LIPSYNC_DURATION={lip_duration:.2f}")
+    print(f"PASS_REAL_FOOTAGE_PROVIDER={attribution['provider']}")
+    print(f"PASS_FINAL_VIDEO={FINAL}")
+    print(f"PASS_FINAL_DURATION={probe_duration(FINAL):.2f}")
+    print(f"ATTRIBUTION_FILE={ATTRIBUTION}")
+
+if __name__ == "__main__":
+    main()
