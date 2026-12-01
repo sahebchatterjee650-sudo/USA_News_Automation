@@ -12,6 +12,7 @@ import requests
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from gradio_client import Client, handle_file
 import edge_tts
+from footage_library import select_footage, reset_usage
 
 OUT = Path("presenter-test-output")
 OUT.mkdir(exist_ok=True)
@@ -281,33 +282,34 @@ def download_commons(query):
     return None
 
 def make_real_broll():
-    BROLL_SOURCE.unlink(missing_ok=True)
-    # Prefer a direct free stock video API when the owner has already configured
-    # a key; otherwise use Commons' freely licensed video files.
-    attribution = download_pexels("Washington DC United States Capitol city government")
-    if not attribution:
-        attribution = download_commons("Washington DC United States Capitol")
-    if not attribution:
-        attribution = download_commons("United States government city skyline landmark")
-    if not attribution:
+    """Use only a locally curated clip whose source and reuse licence are in the manifest."""
+    reset_usage()
+    matches = select_footage(
+        HEADLINE,
+        "Washington DC Capitol government city skyline politics",
+        limit=1,
+    )
+    if not matches:
         raise RuntimeError(
-            "No verified, reusable real video footage was found. "
-            "No blurred still-image substitute will be used."
+            "No matching local cinematic clip is registered. Add a permitted video "
+            "to assets/cinematic_footage/ and register its source/licence in manifest.json."
         )
+    source, metadata = matches[0]
+    shutil.copy2(source, BROLL_SOURCE)
     run([
-        "ffmpeg", "-y", "-i", str(BROLL_SOURCE), "-t", "6",
+        "ffmpeg", "-y", "-stream_loop", "-1", "-i", str(BROLL_SOURCE), "-t", "6",
         "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,"
                "crop=1080:1920,setsar=1,fps=25,format=yuv420p",
         "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
         "-movflags", "+faststart", str(BROLL)
     ])
     if probe_duration(BROLL) < 3:
-        raise RuntimeError("Downloaded real footage was shorter than 3 seconds")
+        raise RuntimeError("Local cinematic footage was shorter than 3 seconds")
     ATTRIBUTION.write_text(
-        "\n".join(f"{k}: {v}" for k, v in attribution.items()) + "\n",
-        encoding="utf-8"
+        "\n".join(f"{key}: {value}" for key, value in metadata.items()) + "\n"
+        + f"file: {source.name}\n", encoding="utf-8"
     )
-    return attribution
+    return metadata
 
 def compose_final(lipsync_available):
     talking = OUT / "presenter_vertical.mp4"
