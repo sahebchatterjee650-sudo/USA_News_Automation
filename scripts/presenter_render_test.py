@@ -26,7 +26,10 @@ ATTRIBUTION = OUT / "footage_attribution.txt"
 HEADLINE = "Washington policy update"
 
 def run(cmd):
-    subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if result.returncode:
+        detail = (result.stderr or result.stdout or "No diagnostic output").strip()
+        raise RuntimeError("Command failed (exit %s): %s\n%s" % (result.returncode, " ".join(map(str, cmd)), detail[-12000:]))
 
 def probe_duration(path):
     result = subprocess.run(
