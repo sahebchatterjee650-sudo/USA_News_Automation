@@ -1782,8 +1782,10 @@ def make_video(headline, script, index, news_image=None, summary=""):
         check=True, capture_output=True, text=True, timeout=30
     )
     duration = float(probe.stdout.strip())
-    if duration < 12 or duration > 60:
-        print("Video skipped: narration duration outside 12-60 seconds:", duration)
+    from news_quality_gate import validate_shorts_duration
+    duration_ok, duration_reason = validate_shorts_duration(duration)
+    if not duration_ok:
+        print("Video skipped:", duration_reason)
         return False
     if not create_ass(script, duration, ass_path):
         return False
