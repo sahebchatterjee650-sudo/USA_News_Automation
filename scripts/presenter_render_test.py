@@ -170,50 +170,68 @@ def download_pexels(query):
     return None
 
 def download_commons(query):
+    """Find a freely reusable video file on Commons; try supported MIME search terms."""
     api = "https://commons.wikimedia.org/w/api.php"
-    params = {
-        "action": "query", "format": "json", "generator": "search",
-        "gsrnamespace": 6, "gsrsearch": f"filetype:video {query}",
-        "gsrlimit": 12, "prop": "imageinfo", "iiprop": "url|extmetadata",
-        "iiurlwidth": 1000
+    queries = [
+        f"filemime:video/webm {query}",
+        f"filemime:video/ogg {query}",
+        f"filemime:video/mp4 {query}",
+        f"filetype:video {query}",
+        "filemime:video/webm United States Capitol",
+        "filemime:video/ogg Washington DC",
+    ]
+    headers = {
+        "User-Agent": "DigitalOrbitHybridTest/1.1 (free footage search; attribution included)"
     }
-    response = requests.get(
-        api, params=params,
-        headers={"User-Agent": "DigitalOrbitHybridTest/1.0 (video attribution and reuse review)"},
-        timeout=30
-    )
-    response.raise_for_status()
-    pages = response.json().get("query", {}).get("pages", {})
-    for page in pages.values():
-        info = (page.get("imageinfo") or [{}])[0]
-        meta = info.get("extmetadata", {})
-        license_name = (meta.get("LicenseShortName", {}).get("value") or "").strip()
-        license_url = (meta.get("LicenseUrl", {}).get("value") or "").strip()
-        artist = (meta.get("Artist", {}).get("value") or "Unknown").replace("<", "").replace(">", "")
-        reusable = (
-            "CC BY" in license_name or "CC BY-SA" in license_name
-            or "CC0" in license_name or "Public domain" in license_name
-            or "Public Domain" in license_name
-        )
-        if not reusable:
-            continue
-        url = info.get("url", "")
-        mime = info.get("mime", "")
-        if not url or not (mime.startswith("video/") or url.lower().endswith((".webm", ".ogv", ".mp4"))):
-            continue
-        r = requests.get(url, timeout=90)
-        r.raise_for_status()
-        if len(r.content) < 100000:
-            continue
-        BROLL_SOURCE.write_bytes(r.content)
-        return {
-            "provider": "Wikimedia Commons",
-            "title": page.get("title", "Commons video"),
-            "creator": artist,
-            "page": info.get("descriptionurl", ""),
-            "license": license_name,
-            "license_url": license_url,
+    seen = set()
+    for search_term in queries:
+        params = {
+            "action": "query", "format": "json", "generator": "search",
+            "gsrnamespace": 6, "gsrsearch": search_term,
+            "gsrlimit": 30, "prop": "imageinfo",
+            "iiprop": "url|mime|extmetadata"
         }
+        response = requests.get(api, params=params, headers=headers, timeout=30)
+        response.raise_for_status()
+        pages = response.json().get("query", {}).get("pages", {})
+        for page in pages.values():
+            title = page.get("title", "")
+            if title in seen:
+                continue
+            seen.add(title)
+            info = (page.get("imageinfo") or [{}])[0]
+            meta = info.get("extmetadata", {})
+            license_name = (meta.get("LicenseShortName", {}).get("value") or "").strip()
+            license_url = (meta.get("LicenseUrl", {}).get("value") or "").strip()
+            artist = (meta.get("Artist", {}).get("value") or "Unknown")
+            artist = artist.replace("<", "").replace(">", "").strip()
+            reusable = (
+                license_name.lower() in {"cc0", "public domain", "public domain mark"}
+                or license_name.lower().startswith("cc by")
+                or license_name.lower().startswith("cc by-sa")
+            )
+            url = info.get("url", "")
+            mime = (info.get("mime") or "").lower()
+            if not reusable or not url or not mime.startswith("video/"):
+                continue
+            try:
+                r = requests.get(url, headers=headers, timeout=90)
+                r.raise_for_status()
+                if len(r.content) < 100000:
+                    continue
+                BROLL_SOURCE.write_bytes(r.content)
+                return {
+                    "provider": "Wikimedia Commons",
+                    "title": title,
+                    "creator": artist,
+                    "page": info.get("descriptionurl", ""),
+                    "license": license_name,
+                    "license_url": license_url,
+                    "mime": mime,
+                }
+            except Exception as error:
+                print("COMMONS_VIDEO_DOWNLOAD_SKIPPED:", title, str(error)[:180])
+                continue
     return None
 
 def make_real_broll():
@@ -223,6 +241,8 @@ def make_real_broll():
     attribution = download_pexels("Washington DC United States Capitol city government")
     if not attribution:
         attribution = download_commons("Washington DC United States Capitol")
+    if not attribution:
+        attribution = download_commons("United States government city skyline landmark")
     if not attribution:
         raise RuntimeError(
             "No verified, reusable real video footage was found. "
