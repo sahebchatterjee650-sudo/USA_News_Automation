@@ -196,73 +196,81 @@ def download_pexels(query):
                 }
     return None
 
+def _commons_license_is_reusable(name):
+    """Allow only clear commercial-friendly licences; reject NC/ND and unknown variants."""
+    normalized = " ".join((name or "").strip().lower().replace("_", " ").split())
+    if normalized in {"cc0", "cc0 1.0", "public domain", "public domain mark"}:
+        return True
+    # Accept only explicit CC BY / BY-SA versions. Never prefix-match NC or ND.
+    return bool(__import__("re").fullmatch(
+        r"cc by(?:-sa)?(?: 2\\.0| 2\\.5| 3\\.0| 4\\.0)?", normalized
+    ))
+
+
 def download_commons(query):
-    """Conservative Commons lookup: few requests, explicit licence checks, honour throttling."""
+    """One low-volume Commons search; validate licence and video MIME before download."""
     api = "https://commons.wikimedia.org/w/api.php"
     headers = {
-        "User-Agent": "DigitalOrbitHybridTest/1.2 (limited licensed footage lookup)"
+        "User-Agent": "DigitalOrbitHybridTest/1.3 (licensed video search; contact via repository)"
     }
-    search_terms = [
-        f"filetype:video {query}",
-        "filetype:video United States Capitol Washington DC",
-    ]
-    candidates = []
-    seen = set()
-    for search_term in search_terms:
-        params = {
-            "action": "query", "format": "json", "generator": "search",
-            "gsrnamespace": 6, "gsrsearch": search_term,
-            "gsrlimit": 8, "prop": "imageinfo",
-            "iiprop": "url|mime|extmetadata"
-        }
+    params = {
+        "action": "query", "format": "json", "generator": "search",
+        "gsrnamespace": 6, "gsrsearch": f"filetype:video {query}",
+        "gsrlimit": 10, "prop": "imageinfo",
+        "iiprop": "url|mime|extmetadata"
+    }
+    response = None
+    for attempt in range(2):
         response = requests.get(api, params=params, headers=headers, timeout=30)
-        if response.status_code == 429:
-            wait = int(response.headers.get("Retry-After", "10"))
-            print(f"COMMONS_RATE_LIMITED: search throttled; wait {wait}s then stop this provider.")
-            time.sleep(min(max(wait, 5), 30))
-            return None
-        response.raise_for_status()
-        pages = response.json().get("query", {}).get("pages", {})
-        for page in pages.values():
-            title = page.get("title", "")
-            if not title or title in seen:
-                continue
-            seen.add(title)
-            info = (page.get("imageinfo") or [{}])[0]
-            meta = info.get("extmetadata", {})
-            license_name = (meta.get("LicenseShortName", {}).get("value") or "").strip()
-            license_url = (meta.get("LicenseUrl", {}).get("value") or "").strip()
-            artist = (meta.get("Artist", {}).get("value") or "Unknown")
-            artist = artist.replace("<", "").replace(">", "").strip()
-            lower_license = license_name.lower()
-            reusable = (
-                lower_license in {"cc0", "public domain", "public domain mark"}
-                or lower_license.startswith("cc by")
-                or lower_license.startswith("cc by-sa")
-            )
-            url = info.get("url", "")
-            mime = (info.get("mime") or "").lower()
-            if reusable and url and mime.startswith("video/"):
-                candidates.append({
-                    "title": title, "url": url, "mime": mime,
-                    "creator": artist, "page": info.get("descriptionurl", ""),
-                    "license": license_name, "license_url": license_url
-                })
-            if len(candidates) >= 3:
-                break
-        if len(candidates) >= 3:
+        if response.status_code != 429:
             break
-        time.sleep(2)
+        retry_after = response.headers.get("Retry-After", "")
+        try:
+            wait = max(5, min(int(retry_after), 60))
+        except (TypeError, ValueError):
+            wait = 20 * (attempt + 1)
+        print(f"COMMONS_RATE_LIMITED: HTTP 429; respecting Retry-After/backoff for {wait}s.")
+        if attempt == 1:
+            return None
+        time.sleep(wait)
+    response.raise_for_status()
 
-    # Never hammer Commons: at most two actual media downloads per run.
-    for item in candidates[:2]:
-        time.sleep(2)
+    pages = response.json().get("query", {}).get("pages", {})
+    candidates = []
+    for page in pages.values():
+        info = (page.get("imageinfo") or [{}])[0]
+        meta = info.get("extmetadata", {})
+        license_name = (meta.get("LicenseShortName", {}).get("value") or "").strip()
+        license_url = (meta.get("LicenseUrl", {}).get("value") or "").strip()
+        mime = (info.get("mime") or "").lower()
+        media_type = (info.get("mediatype") or "").lower()
+        if not _commons_license_is_reusable(license_name):
+            print("COMMONS_VIDEO_REJECTED_LICENSE:", page.get("title", ""), license_name or "unknown")
+            continue
+        if not mime.startswith("video/") and media_type != "video":
+            continue
+        url = info.get("url", "")
+        if not url:
+            continue
+        artist = (meta.get("Artist", {}).get("value") or "Unknown")
+        artist = artist.replace("<", "").replace(">", "").strip()
+        candidates.append({
+            "title": page.get("title", ""),
+            "url": url,
+            "mime": mime,
+            "creator": artist,
+            "page": info.get("descriptionurl", ""),
+            "license": license_name,
+            "license_url": license_url,
+        })
+
+    # One media download maximum per run to avoid repeatedly hitting Commons.
+    for item in candidates[:1]:
         try:
             r = requests.get(item["url"], headers=headers, timeout=90, stream=True)
             if r.status_code == 429:
-                wait = int(r.headers.get("Retry-After", "10"))
-                print(f"COMMONS_RATE_LIMITED: media download throttled; wait {wait}s and stop.")
-                time.sleep(min(max(wait, 5), 30))
+                retry_after = r.headers.get("Retry-After", "20")
+                print(f"COMMONS_RATE_LIMITED: media download HTTP 429; Retry-After={retry_after}.")
                 return None
             r.raise_for_status()
             size = 0
@@ -273,7 +281,7 @@ def download_commons(query):
                         size += len(chunk)
                         if size > 250 * 1024 * 1024:
                             raise RuntimeError("Commons video exceeds 250 MB test limit")
-            if size < 100000:
+            if size < 100_000:
                 BROLL_SOURCE.unlink(missing_ok=True)
                 continue
             return {
@@ -288,6 +296,7 @@ def download_commons(query):
         except Exception as error:
             BROLL_SOURCE.unlink(missing_ok=True)
             print("COMMONS_VIDEO_DOWNLOAD_SKIPPED:", item["title"], str(error)[:180])
+    print("COMMONS_NO_MATCHING_LICENSED_VIDEO: no relevant downloadable video passed the checks.")
     return None
 
 def make_real_broll():
