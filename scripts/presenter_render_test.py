@@ -282,34 +282,44 @@ def download_commons(query):
     return None
 
 def make_real_broll():
-    """Use only a locally curated clip whose source and reuse licence are in the manifest."""
+    """Prefer verified local footage; use labelled generated artwork when absent."""
     reset_usage()
-    matches = select_footage(
-        HEADLINE,
-        "Washington DC Capitol government city skyline politics",
-        limit=1,
-    )
-    if not matches:
-        raise RuntimeError(
-            "No matching local cinematic clip is registered. Add a permitted video "
-            "to assets/cinematic_footage/ and register its source/licence in manifest.json."
-        )
-    source, metadata = matches[0]
-    shutil.copy2(source, BROLL_SOURCE)
-    run([
-        "ffmpeg", "-y", "-stream_loop", "-1", "-i", str(BROLL_SOURCE), "-t", "6",
-        "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,"
-               "crop=1080:1920,setsar=1,fps=25,format=yuv420p",
-        "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-        "-movflags", "+faststart", str(BROLL)
-    ])
+    matches = select_footage(HEADLINE, "Washington DC Capitol government city skyline politics", limit=1)
+    if matches:
+        source, metadata = matches[0]
+        shutil.copy2(source, BROLL_SOURCE)
+        provider = "local_licensed_video"
+        ATTRIBUTION.write_text("\n".join(str(k) + ": " + str(v) for k, v in metadata.items()) + "\n" + "file: " + source.name + "\n", encoding="utf-8")
+        run(["ffmpeg", "-y", "-stream_loop", "-1", "-i", str(BROLL_SOURCE), "-t", "6",
+             "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=25,format=yuv420p",
+             "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-movflags", "+faststart", str(BROLL)])
+    else:
+        # No user-supplied clip yet: use labelled artwork, never fake news footage.
+        source = OUT / "illustrative_broll_fallback.png"
+        canvas = Image.new("RGB", (1080, 1920), (7, 20, 42))
+        draw = ImageDraw.Draw(canvas)
+        draw.rectangle((0, 0, 1080, 190), fill=(120, 15, 36))
+        draw.rectangle((0, 1500, 1080, 1920), fill=(5, 13, 28))
+        draw.ellipse((690, 300, 950, 560), fill=(35, 67, 103))
+        draw.polygon([(0,1180),(180,900),(360,1180)], fill=(16,43,73))
+        draw.polygon([(300,1180),(540,820),(790,1180)], fill=(22,53,86))
+        draw.polygon([(650,1180),(900,930),(1080,1180)], fill=(13,37,67))
+        title = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 64)
+        label = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 34)
+        draw.text((60,65), "DIGITAL ORBIT", font=title, fill="white")
+        draw.text((60,1580), "ILLUSTRATIVE VISUAL", font=label, fill=(255,220,150))
+        draw.text((60,1640), "NOT REAL NEWS FOOTAGE", font=label, fill=(255,220,150))
+        canvas.save(source)
+        run(["ffmpeg", "-y", "-loop", "1", "-i", str(source), "-t", "6",
+             "-vf", "scale=1080:1920,zoompan=z='min(zoom+0.0005,1.03)':d=1:s=1080x1920:fps=25,format=yuv420p",
+             "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-movflags", "+faststart", str(BROLL)])
+        provider = "generated_illustration_fallback"
+        metadata = {"provider": provider, "note": "Generated illustrative artwork; not real news footage."}
+        ATTRIBUTION.write_text("provider: generated_illustration_fallback\nnote: Generated illustrative artwork; not real news footage.\n", encoding="utf-8")
     if probe_duration(BROLL) < 3:
-        raise RuntimeError("Local cinematic footage was shorter than 3 seconds")
-    ATTRIBUTION.write_text(
-        "\n".join(f"{key}: {value}" for key, value in metadata.items()) + "\n"
-        + f"file: {source.name}\n", encoding="utf-8"
-    )
-    return metadata
+        raise RuntimeError("Hybrid B-roll segment was shorter than 3 seconds")
+    return {"provider": provider, **metadata}
+
 
 def compose_final(lipsync_available):
     talking = OUT / "presenter_vertical.mp4"
