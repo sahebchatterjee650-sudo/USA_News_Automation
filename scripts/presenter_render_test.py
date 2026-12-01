@@ -414,6 +414,8 @@ def main():
     print(f"PASS_FINAL_VIDEO={FINAL}")
     print(f"PASS_FINAL_DURATION={probe_duration(FINAL):.2f}")
     print(f"ATTRIBUTION_FILE={ATTRIBUTION}")
+    if lip_duration is None:
+        raise RuntimeError("LIPSYNC_TEST_FAILED: no verified talking-head video was rendered; a still-image fallback is not a pass.")
 
 if __name__ == "__main__":
     main()
