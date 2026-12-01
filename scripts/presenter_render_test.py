@@ -346,13 +346,21 @@ def compose_final(lipsync_available):
         source = still
         shutil.copy2(still, talking)
     combined = OUT / "combined.mp4"
+    # Normalize both inputs before concat: FFmpeg concat requires matching
+    # dimensions, pixel format, frame rate, sample aspect ratio and time base.
     run([
         "ffmpeg", "-y", "-i", str(talking), "-i", str(BROLL),
         "-filter_complex",
-        "[0:v]trim=0:5,setpts=PTS-STARTPTS[v0];"
-        "[1:v]trim=0:5,setpts=PTS-STARTPTS[v1];"
+        "[0:v]trim=duration=5,setpts=PTS-STARTPTS,"
+        "scale=1080:1920:force_original_aspect_ratio=increase,"
+        "crop=1080:1920,setsar=1,fps=25,format=yuv420p,settb=AVTB[v0];"
+        "[1:v]trim=duration=5,setpts=PTS-STARTPTS,"
+        "scale=1080:1920:force_original_aspect_ratio=increase,"
+        "crop=1080:1920,setsar=1,fps=25,format=yuv420p,settb=AVTB[v1];"
         "[v0][v1]concat=n=2:v=1:a=0[v];"
-        "[0:a]apad,atrim=0:10[a]",
+        "[0:a]aresample=async=1:first_pts=0,"
+        "aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,"
+        "apad,atrim=duration=10[a]",
         "-map", "[v]", "-map", "[a]", "-t", "10",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
         "-c:a", "aac", "-b:a", "160k", "-pix_fmt", "yuv420p",
