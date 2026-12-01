@@ -16,3 +16,21 @@ This folder is the offline-first source for real moving footage in Digital Orbit
 - Creator, source and licence are written to the attribution report.
 
 This starter library intentionally contains no sample media. Add only footage you have verified and are allowed to use. Do not add TV broadcasts, news network footage, social-media downloads, or copyrighted clips without permission.
+
+## Example manifest entry
+
+Add an object inside the clips array in manifest.json, replacing all example
+values with the actual metadata for the clip:
+
+{
+  "file": "washington-capitol.mp4",
+  "title": "US Capitol exterior",
+  "tags": ["washington", "capitol", "government", "politics"],
+  "creator": "Creator name",
+  "source": "https://original-source-page.example/clip",
+  "license": "CC BY",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/"
+}
+
+The example is a schema illustration, not a real clip or a claim that this
+sample media exists. Never copy placeholder metadata into the manifest.
