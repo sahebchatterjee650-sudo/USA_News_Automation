@@ -203,7 +203,7 @@ def _commons_license_is_reusable(name):
         return True
     # Accept only explicit CC BY / BY-SA versions. Never prefix-match NC or ND.
     return bool(__import__("re").fullmatch(
-        r"cc by(?:-sa)?(?: 2\\.0| 2\\.5| 3\\.0| 4\\.0)?", normalized
+        r"cc by(?:-sa)?(?: 2\.0| 2\.5| 3\.0| 4\.0)?", normalized
     ))
 
 
