@@ -115,9 +115,15 @@ def make_lipsync():
             print("SKIP_LIPSYNC: Space exposes no named generation endpoint.")
             return None
         print("SADTALKER_ENDPOINT_SELECTED:", endpoint)
+        # SadTalker ZeroGPU exposes six ordered inputs: image, audio,
+        # preprocess, still_mode, pose_style and expression_scale.
         result = client.predict(
             handle_file(str(PORTRAIT)),
             handle_file(str(AUDIO)),
+            "crop",
+            False,
+            0,
+            1.0,
             api_name=endpoint
         )
         candidates = result if isinstance(result, (tuple, list)) else [result]
@@ -285,43 +291,52 @@ def download_commons(query):
     return None
 
 def make_real_broll():
-    """Prefer verified local footage; use labelled generated artwork when absent."""
+    """Require real, licence-verified moving footage; never pass an illustration as footage."""
     reset_usage()
-    matches = select_footage(HEADLINE, "Washington DC Capitol government city skyline politics", limit=1)
-    if matches:
-        source, metadata = matches[0]
+    selected = select_footage(HEADLINE, "Washington DC Capitol government city skyline politics", limit=1)
+    if selected:
+        source, metadata = selected[0]
         shutil.copy2(source, BROLL_SOURCE)
-        provider = "local_licensed_video"
-        ATTRIBUTION.write_text("\n".join(str(k) + ": " + str(v) for k, v in metadata.items()) + "\n" + "file: " + source.name + "\n", encoding="utf-8")
-        run(["ffmpeg", "-y", "-stream_loop", "-1", "-i", str(BROLL_SOURCE), "-t", "6",
-             "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=25,format=yuv420p",
-             "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-movflags", "+faststart", str(BROLL)])
+        metadata = {"provider": "local_licensed_video", **metadata, "file": source.name}
     else:
-        # No user-supplied clip yet: use labelled artwork, never fake news footage.
-        source = OUT / "illustrative_broll_fallback.png"
-        canvas = Image.new("RGB", (1080, 1920), (7, 20, 42))
-        draw = ImageDraw.Draw(canvas)
-        draw.rectangle((0, 0, 1080, 190), fill=(120, 15, 36))
-        draw.rectangle((0, 1500, 1080, 1920), fill=(5, 13, 28))
-        draw.ellipse((690, 300, 950, 560), fill=(35, 67, 103))
-        draw.polygon([(0,1180),(180,900),(360,1180)], fill=(16,43,73))
-        draw.polygon([(300,1180),(540,820),(790,1180)], fill=(22,53,86))
-        draw.polygon([(650,1180),(900,930),(1080,1180)], fill=(13,37,67))
-        title = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 64)
-        label = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 34)
-        draw.text((60,65), "DIGITAL ORBIT", font=title, fill="white")
-        draw.text((60,1580), "ILLUSTRATIVE VISUAL", font=label, fill=(255,220,150))
-        draw.text((60,1640), "NOT REAL NEWS FOOTAGE", font=label, fill=(255,220,150))
-        canvas.save(source)
-        run(["ffmpeg", "-y", "-loop", "1", "-i", str(source), "-t", "6",
-             "-vf", "scale=1080:1920,zoompan=z='min(zoom+0.0005,1.03)':d=1:s=1080x1920:fps=25,format=yuv420p",
-             "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-movflags", "+faststart", str(BROLL)])
-        provider = "generated_illustration_fallback"
-        metadata = {"provider": provider, "note": "Generated illustrative artwork; not real news footage."}
-        ATTRIBUTION.write_text("provider: generated_illustration_fallback\nnote: Generated illustrative artwork; not real news footage.\n", encoding="utf-8")
-    if probe_duration(BROLL) < 3:
-        raise RuntimeError("Hybrid B-roll segment was shorter than 3 seconds")
+        metadata = download_pexels("Washington DC United States Capitol government")
+        if metadata:
+            metadata["file"] = BROLL_SOURCE.name
+        else:
+            metadata = download_commons("Washington DC United States Capitol government")
+            if metadata:
+                metadata["file"] = BROLL_SOURCE.name
+    if not metadata or not BROLL_SOURCE.exists() or BROLL_SOURCE.stat().st_size < 100_000:
+        raise RuntimeError(
+            "REAL_FOOTAGE_TEST_FAILED: no verified reusable moving video was obtained. "
+            "No still-image or generated-graphic substitute is permitted in this test."
+        )
+    provider = metadata.get("provider", "unknown")
+    if provider not in {"Pexels", "Wikimedia Commons", "local_licensed_video"}:
+        raise RuntimeError("REAL_FOOTAGE_TEST_FAILED: unapproved footage provider: " + str(provider))
+    ATTRIBUTION.write_text(
+        "\n".join(f"{key}: {value}" for key, value in metadata.items()) + "\n",
+        encoding="utf-8"
+    )
+    run([
+        "ffmpeg", "-y", "-stream_loop", "-1", "-i", str(BROLL_SOURCE), "-t", "6",
+        "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=25,format=yuv420p",
+        "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+        "-movflags", "+faststart", str(BROLL)
+    ])
+    if probe_duration(BROLL) < 5.5:
+        raise RuntimeError("REAL_FOOTAGE_TEST_FAILED: moving-footage segment is shorter than expected")
+    frames_dir = OUT / "broll_check"
+    frames_dir.mkdir(exist_ok=True)
+    run(["ffmpeg", "-y", "-i", str(BROLL), "-vf", "fps=1", "-frames:v", "3", str(frames_dir / "frame_%02d.jpg")])
+    frames = sorted(frames_dir.glob("frame_*.jpg"))
+    if len(frames) < 3 or len({p.stat().st_size for p in frames}) < 2:
+        raise RuntimeError("REAL_FOOTAGE_TEST_FAILED: footage appears static or has too few distinct frames")
+    print("PASS_REAL_CINEMATIC_FOOTAGE=" + provider)
+    print("FOOTAGE_SOURCE=" + str(metadata.get("page", metadata.get("source", ""))))
+    print("FOOTAGE_LICENSE=" + str(metadata.get("license", "")))
     return {"provider": provider, **metadata}
+
 
 
 def compose_final(lipsync_available):
@@ -383,10 +398,10 @@ def main():
     compose_final(lipsync_available=lip_duration is not None)
     print(f"PRESENTER_IMAGE_SIZE={portrait.size}")
     print("AI_PRESENTER_STATUS=" + ("PASS" if presenter_generated else "SKIPPED_FREE_QUOTA_UNAVAILABLE"))
-    print("LIPSYNC_STATUS=" + ("PASS" if lip_duration is not None else "SKIPPED_DEPENDENCY_UNAVAILABLE"))
+    print("LIPSYNC_STATUS=" + ("PASS" if lip_duration is not None else "FAIL_NOT_GENERATED"))
     if lip_duration is not None:
         print(f"PASS_LIPSYNC_DURATION={lip_duration:.2f}")
-    print(f"PASS_HYBRID_VISUAL_PROVIDER={attribution['provider']}")
+    print(f"PASS_REAL_CINEMATIC_FOOTAGE={attribution['provider']}")
     print(f"PASS_FINAL_VIDEO={FINAL}")
     print(f"PASS_FINAL_DURATION={probe_duration(FINAL):.2f}")
     print(f"ATTRIBUTION_FILE={ATTRIBUTION}")
