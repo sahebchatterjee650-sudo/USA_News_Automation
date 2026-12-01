@@ -6,7 +6,12 @@ ROOT = Path(__file__).resolve().parents[1]
 LIBRARY = ROOT / "assets" / "cinematic_footage"
 MANIFEST = LIBRARY / "manifest.json"
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".m4v", ".webm", ".mkv"}
-ALLOWED_LICENSES = {"cc0", "public domain", "cc by", "cc by-sa", "pexels license", "pixabay content license"}
+ALLOWED_LICENSES = {
+    "cc0", "cc0 1.0", "public domain", "public domain mark",
+    "cc by", "cc by 2.0", "cc by 2.5", "cc by 3.0", "cc by 4.0",
+    "cc by-sa", "cc by-sa 2.0", "cc by-sa 2.5", "cc by-sa 3.0", "cc by-sa 4.0",
+    "pexels license", "pixabay content license",
+}
 _USED: set[str] = set()
 def reset_usage() -> None:
     _USED.clear()
@@ -29,7 +34,7 @@ def select_footage(headline: str, scene_text: str = "", limit: int = 1) -> list[
         try: path.relative_to(LIBRARY.resolve())
         except ValueError:
             print("FOOTAGE_LIBRARY_REJECTED_PATH:", filename); continue
-        license_name = str(entry.get("license", "")).strip().lower()
+        license_name = " ".join(str(entry.get("license", "")).strip().lower().split())
         if license_name not in ALLOWED_LICENSES:
             print("FOOTAGE_LIBRARY_REJECTED_LICENSE:", filename, license_name); continue
         if path.suffix.lower() not in VIDEO_EXTENSIONS or not path.is_file() or path.stat().st_size < 100_000: continue
