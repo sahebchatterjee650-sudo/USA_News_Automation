@@ -1125,22 +1125,100 @@ def create_story_illustration(headline, summary, index):
     return path
 
 
+PRESENTER_IMAGE_PATH = None
+
+def generate_ai_presenter_image(index):
+    """Create one fictional Digital Orbit anchor portrait per Actions run using a shared free HF Space."""
+    global HF_AI_DISABLED, HF_AI_ATTEMPTED, PRESENTER_IMAGE_PATH
+    if PRESENTER_IMAGE_PATH and Path(PRESENTER_IMAGE_PATH).exists():
+        return Path(PRESENTER_IMAGE_PATH)
+    if HF_AI_DISABLED or HF_AI_ATTEMPTED:
+        print("AI presenter unavailable in this run; using footage-only scene sequence.")
+        return None
+    if os.getenv("ENABLE_HF_IMAGE_GENERATION", "true").lower() not in ("1", "true", "yes"):
+        print("AI presenter generation disabled by configuration.")
+        return None
+    HF_AI_ATTEMPTED = True
+    prompt = (
+        "Create a photorealistic fictional adult female American television news presenter, "
+        "professional and credible, short neat chestnut-brown hair, wearing a cobalt blue "
+        "professional blazer, seated behind a modern newsroom desk, hands naturally resting "
+        "on the desk, looking directly at the camera with a calm confident expression. "
+        "Modern blue-and-red broadcast newsroom, subtle world map screens, soft studio lighting, "
+        "medium waist-up portrait, realistic skin texture and natural human proportions. "
+        "This is a completely fictional synthetic presenter, not resembling any real person. "
+        "Vertical 9:16 framing, presenter placed slightly to the right with clean negative "
+        "space on the left. No text, no letters, no logos, no watermark, no captions."
+    )
+    try:
+        from gradio_client import Client
+        token = os.getenv("HF_TOKEN", "").strip() or None
+        client = Client("mrfakename/Z-Image-Turbo", token=token, verbose=False)
+        result = client.predict(
+            prompt=prompt, height=1344, width=768, num_inference_steps=9,
+            seed=20261201, randomize_seed=False, api_name="/generate_image"
+        )
+        generated = result[0] if isinstance(result, (tuple, list)) else result
+        if isinstance(generated, dict):
+            generated = generated.get("path") or generated.get("url")
+        if not generated:
+            raise ValueError("Hugging Face Space returned no presenter image")
+        image = generated.convert("RGB") if isinstance(generated, Image.Image) else Image.open(generated).convert("RGB")
+        if image.width < 512 or image.height < 768:
+            raise ValueError(f"Presenter resolution too small: {image.size}")
+        path = VIDEO_DIR / "digital_orbit_ai_presenter.jpg"
+        image = ImageOps.fit(image, (768, 1365), method=Image.Resampling.LANCZOS, centering=(0.58, 0.42))
+        image.save(path, "JPEG", quality=93, optimize=True)
+        PRESENTER_IMAGE_PATH = path
+        print("FICTIONAL AI PRESENTER CREATED:", path)
+        return path
+    except Exception as error:
+        message = str(error)
+        print("Free AI presenter generation unavailable:", message[:240])
+        if any(term in message.lower() for term in ("zerogpu", "quota", "exceeded", "rate limit", "too many requests")):
+            HF_AI_DISABLED = True
+        return None
+
+
+def create_presenter_studio_scene(headline, index, presenter_image):
+    """Build a branded studio frame around the fictional AI anchor portrait."""
+    canvas = Image.new("RGB", (WIDTH, HEIGHT), (5, 12, 27))
+    draw = ImageDraw.Draw(canvas)
+    for y in range(HEIGHT):
+        blend = y / HEIGHT
+        draw.line((0, y, WIDTH, y), fill=(int(5+8*blend), int(14+18*blend), int(31+30*blend)))
+    draw.rectangle((0, 0, WIDTH, 230), fill=(105, 8, 24))
+    draw.text((52, 48), "DIGITAL ORBIT", font=get_font(58, True), fill="white")
+    draw.text((54, 132), "USA NEWS  /  LIVE UPDATE", font=get_font(30, True), fill=(110, 215, 255))
+    draw.rectangle((0, 235, WIDTH, 247), fill=(25, 170, 225))
+    photo = Image.open(presenter_image).convert("RGB")
+    photo = ImageOps.fit(photo, (760, 1320), method=Image.Resampling.LANCZOS, centering=(0.55, 0.43))
+    # Portrait occupies the right side of a studio-style composition.
+    canvas.paste(photo, (290, 300))
+    draw = ImageDraw.Draw(canvas)
+    draw.rectangle((0, 300, 310, 1620), fill=(7, 20, 42))
+    draw.text((38, 390), "TOP", font=get_font(42, True), fill=(65, 205, 245))
+    draw.text((38, 452), "STORY", font=get_font(48, True), fill="white")
+    wrapped = draw_wrapped_text(draw, headline, get_font(38, True), 245, 9)
+    y = 560
+    for line in wrapped:
+        draw.text((38, y), line, font=get_font(34, True), fill="white")
+        y += 52
+    draw.rectangle((0, 1640, WIDTH, 1815), fill=(150, 12, 34))
+    draw.text((48, 1685), "DIGITAL ORBIT  •  CLEAR US NEWS", font=get_font(34, True), fill="white")
+    draw.text((48, 1745), "Independent visual explainer", font=get_font(27), fill=(230, 235, 245))
+    return canvas
+
+
 def get_news_image(headline, summary, index):
     """
     Prefer a photorealistic contextual AI visual from the free Hugging Face Space.
     If the public Space is unavailable, fall back to an original local editorial
     illustration. Never portray an invented scene as documentary evidence.
     """
-    try:
-        ai_image = generate_free_ai_news_image(
-            headline, summary, index, visual_no=0
-        )
-        if ai_image and Path(ai_image).exists():
-            print("Using photorealistic AI visual for story:", index)
-            return Path(ai_image)
-    except Exception as error:
-        print("AI visual unavailable; using local artwork:", str(error)[:200])
-
+    # Reserve the run's limited free Hugging Face generation attempt for the
+    # recurring synthetic presenter. Story visuals use licensed footage/images
+    # and original local illustrations as a no-cost fallback.
     try:
         return create_story_illustration(headline, summary, index)
     except Exception as error:
@@ -1737,7 +1815,10 @@ def create_story_slideshow(headline, index, visuals, duration):
     slide_paths = []
     for visual_no, image_path in enumerate(visuals, 1):
         slide_path = VIDEO_DIR / f"slide_{index:02}_{visual_no:02}.png"
-        create_background(headline, index, image_path, output_path=slide_path)
+        if image_path.name == "digital_orbit_ai_presenter.jpg":
+            create_presenter_studio_scene(headline, index, image_path).save(slide_path, "PNG")
+        else:
+            create_background(headline, index, image_path, output_path=slide_path)
         slide_paths.append(slide_path)
     concat_path = VIDEO_DIR / f"slideshow_{index:02}.txt"
     per_slide = duration / max(1, len(slide_paths))
@@ -1791,6 +1872,11 @@ def make_video(headline, script, index, news_image=None, summary=""):
         return False
 
     visuals = get_story_visuals(headline, summary, script, index, news_image)
+    presenter_image = generate_ai_presenter_image(index)
+    if presenter_image:
+        # Interleave the studio presenter with story footage so both remain
+        # prominent. Reuse the same synthetic anchor portrait for this run.
+        visuals.insert(min(2, len(visuals)), presenter_image)
     if not visuals:
         print("VIDEO SKIPPED: no acceptable visual scenes were available.")
         return False
@@ -2166,8 +2252,9 @@ PUBLISHER MATERIAL:
                         headline=headline,
                         source_url=link,
                         index=video_count,
-                        contains_synthetic_media=any(
-                            VIDEO_DIR.glob(f"ai_visual_{next_index:02}_*.jpg")
+                        contains_synthetic_media=(
+                            any(VIDEO_DIR.glob(f"ai_visual_{next_index:02}_*.jpg"))
+                            or (VIDEO_DIR / "digital_orbit_ai_presenter.jpg").exists()
                         )
                     )
                     print("YOUTUBE UPLOAD SUCCESS:", youtube_result)
