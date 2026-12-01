@@ -1738,7 +1738,8 @@ def download_commons_visual_for_segment(headline, segment, index, visual_no):
 
 def get_story_visuals(headline, summary, script, index, fallback_image=None):
     """Build a hybrid scene sequence: licensed real photos first, then local art."""
-    from scripts.footage_library import select_footage\n    visuals = []
+    from scripts.footage_library import select_footage
+    visuals = []
     if fallback_image and Path(fallback_image).exists():
         visuals.append(Path(fallback_image))
 
