@@ -176,8 +176,10 @@ async def main():
         "ffprobe", "-v", "error", "-show_entries", "format=duration",
         "-of", "default=noprint_wrappers=1:nokey=1", str(audio)
     ], text=True).strip())
-    if not 15 <= duration <= 60:
-        raise RuntimeError(f"Narration duration {duration:.1f}s outside 15-60s; skipping.")
+    from news_quality_gate import validate_shorts_duration
+    duration_ok, duration_reason = validate_shorts_duration(duration)
+    if not duration_ok:
+        raise RuntimeError(f"Narration duration {duration_reason}; skipping.")
     write_phrase_captions(script, duration, srt)
     subtitle_filter = "subtitles=filename=tv_anchor_output/captions.srt"
     subprocess.run([
