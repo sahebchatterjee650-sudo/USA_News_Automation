@@ -36,6 +36,7 @@ def probe_duration(path):
     return float(result.stdout.strip())
 
 def make_presenter():
+    """Try free image generation; use a clearly labelled graphic only to test rendering if quota is exhausted."""
     prompt = (
         "Photorealistic fictional adult female American television news anchor, "
         "short neat chestnut brown hair, cobalt blue professional blazer, seated "
@@ -45,21 +46,37 @@ def make_presenter():
         "waist-up portrait, vertical 9:16 composition, no text, no logos, no watermark, "
         "not resembling any real person."
     )
-    client = Client("mrfakename/Z-Image-Turbo", verbose=False)
-    result = client.predict(
-        prompt=prompt, height=1344, width=768, num_inference_steps=9,
-        seed=20261201, randomize_seed=False, api_name="/generate_image"
-    )
-    image_ref = result[0] if isinstance(result, (tuple, list)) else result
-    if isinstance(image_ref, dict):
-        image_ref = image_ref.get("path") or image_ref.get("url")
-    if not image_ref:
-        raise RuntimeError("AI presenter image Space returned no output")
-    image = image_ref.convert("RGB") if isinstance(image_ref, Image.Image) else Image.open(image_ref).convert("RGB")
-    if image.width < 512 or image.height < 768:
-        raise RuntimeError(f"Presenter image is too small: {image.size}")
-    image.save(PORTRAIT, quality=94)
-    return image
+    try:
+        client = Client("mrfakename/Z-Image-Turbo", verbose=False)
+        result = client.predict(
+            prompt=prompt, height=1344, width=768, num_inference_steps=9,
+            seed=20261201, randomize_seed=False, api_name="/generate_image"
+        )
+        image_ref = result[0] if isinstance(result, (tuple, list)) else result
+        if isinstance(image_ref, dict):
+            image_ref = image_ref.get("path") or image_ref.get("url")
+        if not image_ref:
+            raise RuntimeError("AI presenter image Space returned no output")
+        image = image_ref.convert("RGB") if isinstance(image_ref, Image.Image) else Image.open(image_ref).convert("RGB")
+        if image.width < 512 or image.height < 768:
+            raise RuntimeError(f"Presenter image is too small: {image.size}")
+        image.save(PORTRAIT, quality=94)
+        print(f"PASS_AI_PRESENTER_GENERATED={image.size}")
+        return image, True
+    except Exception as error:
+        print("SKIP_AI_PRESENTER: free image-generation quota/service unavailable:", str(error)[:300])
+        width, height = 768, 1365
+        image = Image.new("RGB", (width, height), (7, 22, 48))
+        draw = ImageDraw.Draw(image)
+        font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+        draw.rectangle((0, 0, width, 150), fill=(118, 9, 30))
+        draw.text((38, 48), "DIGITAL ORBIT", fill="white", font=ImageFont.truetype(font_path, 48))
+        draw.ellipse((245, 300, 525, 580), fill=(180, 142, 112))
+        draw.rounded_rectangle((170, 535, 600, 1110), radius=90, fill=(30, 65, 135))
+        draw.text((40, 1190), "TEST PLACEHOLDER - NOT A REAL PRESENTER",
+                  fill=(255, 210, 120), font=ImageFont.truetype(font_path, 20))
+        image.save(PORTRAIT, quality=92)
+        return image, False
 
 async def make_voice():
     text = (
