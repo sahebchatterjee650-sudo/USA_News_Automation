@@ -4,7 +4,10 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - "main.py"
       - "scripts/presenter_render_test.py"
+      - "scripts/footage_library.py"
+      - "assets/cinematic_footage/**"
       - ".github/workflows/presenter-render-test.yml"
   workflow_dispatch:
 
