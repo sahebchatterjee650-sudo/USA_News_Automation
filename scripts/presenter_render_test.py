@@ -187,33 +187,35 @@ def download_pexels(query):
     return None
 
 def download_commons(query):
-    """Find a freely reusable video file on Commons; try supported MIME search terms."""
+    """Conservative Commons lookup: few requests, explicit licence checks, honour throttling."""
     api = "https://commons.wikimedia.org/w/api.php"
-    queries = [
-        f"filemime:video/webm {query}",
-        f"filemime:video/ogg {query}",
-        f"filemime:video/mp4 {query}",
-        f"filetype:video {query}",
-        "filemime:video/webm United States Capitol",
-        "filemime:video/ogg Washington DC",
-    ]
     headers = {
-        "User-Agent": "DigitalOrbitHybridTest/1.1 (free footage search; attribution included)"
+        "User-Agent": "DigitalOrbitHybridTest/1.2 (limited licensed footage lookup)"
     }
+    search_terms = [
+        f"filetype:video {query}",
+        "filetype:video United States Capitol Washington DC",
+    ]
+    candidates = []
     seen = set()
-    for search_term in queries:
+    for search_term in search_terms:
         params = {
             "action": "query", "format": "json", "generator": "search",
             "gsrnamespace": 6, "gsrsearch": search_term,
-            "gsrlimit": 30, "prop": "imageinfo",
+            "gsrlimit": 8, "prop": "imageinfo",
             "iiprop": "url|mime|extmetadata"
         }
         response = requests.get(api, params=params, headers=headers, timeout=30)
+        if response.status_code == 429:
+            wait = int(response.headers.get("Retry-After", "10"))
+            print(f"COMMONS_RATE_LIMITED: search throttled; wait {wait}s then stop this provider.")
+            time.sleep(min(max(wait, 5), 30))
+            return None
         response.raise_for_status()
         pages = response.json().get("query", {}).get("pages", {})
         for page in pages.values():
             title = page.get("title", "")
-            if title in seen:
+            if not title or title in seen:
                 continue
             seen.add(title)
             info = (page.get("imageinfo") or [{}])[0]
@@ -222,33 +224,60 @@ def download_commons(query):
             license_url = (meta.get("LicenseUrl", {}).get("value") or "").strip()
             artist = (meta.get("Artist", {}).get("value") or "Unknown")
             artist = artist.replace("<", "").replace(">", "").strip()
+            lower_license = license_name.lower()
             reusable = (
-                license_name.lower() in {"cc0", "public domain", "public domain mark"}
-                or license_name.lower().startswith("cc by")
-                or license_name.lower().startswith("cc by-sa")
+                lower_license in {"cc0", "public domain", "public domain mark"}
+                or lower_license.startswith("cc by")
+                or lower_license.startswith("cc by-sa")
             )
             url = info.get("url", "")
             mime = (info.get("mime") or "").lower()
-            if not reusable or not url or not mime.startswith("video/"):
+            if reusable and url and mime.startswith("video/"):
+                candidates.append({
+                    "title": title, "url": url, "mime": mime,
+                    "creator": artist, "page": info.get("descriptionurl", ""),
+                    "license": license_name, "license_url": license_url
+                })
+            if len(candidates) >= 3:
+                break
+        if len(candidates) >= 3:
+            break
+        time.sleep(2)
+
+    # Never hammer Commons: at most two actual media downloads per run.
+    for item in candidates[:2]:
+        time.sleep(2)
+        try:
+            r = requests.get(item["url"], headers=headers, timeout=90, stream=True)
+            if r.status_code == 429:
+                wait = int(r.headers.get("Retry-After", "10"))
+                print(f"COMMONS_RATE_LIMITED: media download throttled; wait {wait}s and stop.")
+                time.sleep(min(max(wait, 5), 30))
+                return None
+            r.raise_for_status()
+            size = 0
+            with BROLL_SOURCE.open("wb") as handle:
+                for chunk in r.iter_content(chunk_size=1024 * 256):
+                    if chunk:
+                        handle.write(chunk)
+                        size += len(chunk)
+                        if size > 250 * 1024 * 1024:
+                            raise RuntimeError("Commons video exceeds 250 MB test limit")
+            if size < 100000:
+                BROLL_SOURCE.unlink(missing_ok=True)
                 continue
-            try:
-                r = requests.get(url, headers=headers, timeout=90)
-                r.raise_for_status()
-                if len(r.content) < 100000:
-                    continue
-                BROLL_SOURCE.write_bytes(r.content)
-                return {
-                    "provider": "Wikimedia Commons",
-                    "title": title,
-                    "creator": artist,
-                    "page": info.get("descriptionurl", ""),
-                    "license": license_name,
-                    "license_url": license_url,
-                    "mime": mime,
-                }
-            except Exception as error:
-                print("COMMONS_VIDEO_DOWNLOAD_SKIPPED:", title, str(error)[:180])
-                continue
+            return {
+                "provider": "Wikimedia Commons",
+                "title": item["title"],
+                "creator": item["creator"],
+                "page": item["page"],
+                "license": item["license"],
+                "license_url": item["license_url"],
+                "mime": item["mime"],
+            }
+        except Exception as error:
+            BROLL_SOURCE.unlink(missing_ok=True)
+            print("COMMONS_VIDEO_DOWNLOAD_SKIPPED:", item["title"], str(error)[:180])
     return None
 
 def make_real_broll():
