@@ -1,0 +1,48 @@
+name: Digital Orbit PR Validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "main.py"
+      - ".github/workflows/**"
+      - "requirements.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout pull request
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check Python syntax
+        run: python -m py_compile main.py
+      - name: Check whitespace errors
+        run: git diff --check ${{ github.event.pull_request.base.sha || 'HEAD~1' }}...HEAD
+      - name: Confirm hybrid presenter safeguards
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          source = Path("main.py").read_text(encoding="utf-8")
+          required = [
+              "def generate_ai_presenter_image(",
+              "def create_presenter_studio_scene(",
+              "PRESENTER_IMAGE_PATH",
+              "contains_synthetic_media=(",
+              "HF_AI_DISABLED",
+          ]
+          missing = [item for item in required if item not in source]
+          if missing:
+              raise SystemExit("Missing expected hybrid presenter safeguards: " + ", ".join(missing))
+          if "api_key" in source.lower() and "print(api_key" in source.lower():
+              raise SystemExit("Potential API-key logging detected.")
+          print("Hybrid presenter source checks passed.")
+          PY
