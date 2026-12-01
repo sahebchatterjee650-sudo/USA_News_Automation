@@ -2040,6 +2040,9 @@ def passes_fast_clear_reliable_gate(entry, headline, link, summary):
 
 def main():
 
+    from scripts.footage_library import reset_usage
+    reset_usage()
+
     print("===================================")
     print("DIGITAL ORBIT USA NEWS")
     print("Gemini model:", MODEL)
