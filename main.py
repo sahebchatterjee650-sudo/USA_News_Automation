@@ -1738,7 +1738,7 @@ def download_commons_visual_for_segment(headline, segment, index, visual_no):
 
 def get_story_visuals(headline, summary, script, index, fallback_image=None):
     """Build a hybrid scene sequence: licensed real photos first, then local art."""
-    visuals = []
+    from scripts.footage_library import select_footage\n    visuals = []
     if fallback_image and Path(fallback_image).exists():
         visuals.append(Path(fallback_image))
 
@@ -1746,14 +1746,28 @@ def get_story_visuals(headline, summary, script, index, fallback_image=None):
     for visual_no, segment in enumerate(segments, 1):
         image_path = None
 
-        # Prefer a relevant, openly licensed real-world image for each scene.
-        # Provider functions enforce license filters and attribution.
+        # Prefer a matching, locally curated real moving clip before any still image.
+        # Every local clip must exist in the manifest with an accepted reuse licence.
         try:
-            image_path = download_visual_for_segment(
-                headline, segment, index, visual_no
-            )
+            local_matches = select_footage(headline, segment, limit=1)
+            if local_matches:
+                image_path, metadata = local_matches[0]
+                IMAGE_ATTRIBUTIONS.append(
+                    f"CINEMATIC VIDEO | {metadata['title']} | {metadata['creator']} | "
+                    f"{metadata['license']} | {metadata['license_url']} | {metadata['source']}"
+                )
         except Exception as error:
-            print("Openverse scene lookup failed:", str(error)[:160])
+            print("Local cinematic footage library unavailable:", str(error)[:180])
+
+        # If no suitable moving footage is in the library, use the licensed-photo providers.
+        # Provider functions enforce license filters and attribution.
+        if not image_path:
+            try:
+                image_path = download_visual_for_segment(
+                    headline, segment, index, visual_no
+                )
+            except Exception as error:
+                print("Openverse scene lookup failed:", str(error)[:160])
 
         if not image_path:
             try:
@@ -1811,24 +1825,54 @@ def get_story_visuals(headline, summary, script, index, fallback_image=None):
 
 
 def create_story_slideshow(headline, index, visuals, duration):
-    slide_paths = []
-    for visual_no, image_path in enumerate(visuals, 1):
-        slide_path = VIDEO_DIR / f"slide_{index:02}_{visual_no:02}.png"
-        if image_path.name == "digital_orbit_ai_presenter.jpg":
-            create_presenter_studio_scene(headline, index, image_path).save(slide_path, "PNG")
+    """Render real video clips and animated stills into one vertical MP4 timeline."""
+    segment_dir = VIDEO_DIR / f"segments_{index:02}"
+    segment_dir.mkdir(parents=True, exist_ok=True)
+    segment_paths = []
+    frames = max(1, round((duration / max(1, len(visuals))) * 25))
+    segment_duration = frames / 25.0
+
+    for visual_no, visual_path in enumerate(visuals, 1):
+        visual_path = Path(visual_path)
+        segment_path = segment_dir / f"segment_{visual_no:02}.mp4"
+        if visual_path.suffix.lower() in {".mp4", ".mov", ".m4v", ".webm", ".mkv"}:
+            command = [
+                "ffmpeg", "-y", "-stream_loop", "-1", "-i", str(visual_path),
+                "-frames:v", str(frames),
+                "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,"
+                       "crop=1080:1920,setsar=1,fps=25,format=yuv420p",
+                "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                "-pix_fmt", "yuv420p", "-r", "25", "-movflags", "+faststart",
+                str(segment_path)
+            ]
         else:
-            create_background(headline, index, image_path, output_path=slide_path)
-        slide_paths.append(slide_path)
-    concat_path = VIDEO_DIR / f"slideshow_{index:02}.txt"
-    per_slide = duration / max(1, len(slide_paths))
-    lines = []
-    for slide_path in slide_paths:
-        safe = slide_path.resolve().as_posix().replace("'", "'\\''")
-        lines.extend([f"file '{safe}'", f"duration {per_slide:.3f}"])
-    safe_last = slide_paths[-1].resolve().as_posix().replace("'", "'\\''")
-    lines.append(f"file '{safe_last}'")
-    concat_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return concat_path
+            command = [
+                "ffmpeg", "-y", "-loop", "1", "-i", str(visual_path),
+                "-frames:v", str(frames),
+                "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,"
+                       "crop=1080:1920,setsar=1,"
+                       "zoompan=z='min(zoom+0.00035,1.035)':d=1:s=1080x1920:fps=25,"
+                       "format=yuv420p",
+                "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                "-pix_fmt", "yuv420p", "-r", "25", "-movflags", "+faststart",
+                str(segment_path)
+            ]
+        run_command(command)
+        if not segment_path.exists() or segment_path.stat().st_size < 20_000:
+            raise RuntimeError(f"Scene segment {visual_no} failed validation.")
+        segment_paths.append(segment_path)
+
+    concat_list = VIDEO_DIR / f"segments_{index:02}.txt"
+    lines = [f"file '{p.resolve().as_posix()}'" for p in segment_paths]
+    concat_list.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    slideshow_path = VIDEO_DIR / f"slideshow_{index:02}.mp4"
+    run_command([
+        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list),
+        "-c", "copy", "-movflags", "+faststart", str(slideshow_path)
+    ])
+    if not slideshow_path.exists() or slideshow_path.stat().st_size < 100_000:
+        raise RuntimeError("Hybrid cinematic slideshow MP4 failed validation.")
+    return slideshow_path
 
 
 def create_shorts_thumbnail(headline, index, hero_image):
@@ -1884,17 +1928,18 @@ def make_video(headline, script, index, news_image=None, summary=""):
     if not visuals:
         print("VIDEO SKIPPED: no acceptable visual scenes were available.")
         return False
-    thumbnail_path = create_shorts_thumbnail(headline, index, visuals[0])
-    concat_path = create_story_slideshow(headline, index, visuals, duration)
-    print("Story slideshow slides:", len(visuals), "Thumbnail:", thumbnail_path)
+    thumbnail_hero = next(
+        (item for item in visuals if Path(item).suffix.lower() not in {".mp4", ".mov", ".m4v", ".webm", ".mkv"}),
+        visuals[0]
+    )
+    thumbnail_path = create_shorts_thumbnail(headline, index, thumbnail_hero)
+    slideshow_path = create_story_slideshow(headline, index, visuals, duration)
+    print("Story slideshow scenes:", len(visuals), "Hybrid timeline:", slideshow_path,
+          "Thumbnail:", thumbnail_path)
 
     ass = filter_path(ass_path)
     video_filter = (
-        "scale=1080:1920:force_original_aspect_ratio=increase,"
-        "crop=1080:1920,setsar=1,"
-        "zoompan=z='1+0.035*(0.5-0.5*cos(PI*on/100))':"
-        "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-        f"d={max(1, round(duration * 25 / max(1, len(visuals))))}:s=1080x1920:fps=25,"
+        "setsar=1,"
         "eq=contrast=1.045:saturation=1.08:brightness=-0.008,"
         "unsharp=5:5:0.35:3:3:0.15,vignette=PI/5,"
         f"ass=filename='{ass}':fontsdir='/usr/share/fonts/truetype/dejavu',"
@@ -1928,7 +1973,7 @@ def make_video(headline, script, index, news_image=None, summary=""):
 
     try:
         run_command([
-            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_path),
+            "ffmpeg", "-y", "-i", str(slideshow_path),
             "-i", str(audio_path), "-vf", video_filter, "-af", audio_filter,
             "-t", str(duration), "-c:v", "libx264", "-preset", "medium", "-crf", "21",
             "-pix_fmt", "yuv420p", "-r", "25", "-c:a", "aac", "-b:a", "160k",
