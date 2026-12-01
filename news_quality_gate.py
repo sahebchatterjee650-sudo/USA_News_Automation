@@ -38,6 +38,21 @@ def tokens(value):
     }
 
 
+MIN_SHORT_DURATION_SECONDS = 30
+MAX_SHORT_DURATION_SECONDS = 60
+
+
+def validate_shorts_duration(duration):
+    """Enforce the repository's 30-60 second YouTube Shorts specification."""
+    try:
+        seconds = float(duration)
+    except (TypeError, ValueError):
+        return False, f"invalid video duration: {duration!r}"
+    if not MIN_SHORT_DURATION_SECONDS <= seconds <= MAX_SHORT_DURATION_SECONDS:
+        return False, f"video duration outside 30-60 seconds: {seconds:.2f}"
+    return True, f"{seconds:.2f}s"
+
+
 def classify_category(headline):
     """Return the best-fit display category from the headline only."""
     text = " " + re.sub(r"[^a-z0-9]+", " ", (headline or "").lower()).strip() + " "
@@ -105,8 +120,9 @@ def validate_rendered_assets(video_path, thumbnail_path, captions_path):
     if abs(ratio - (9 / 16)) > 0.015:
         return False, f"video aspect ratio is not 9:16: {width}x{height}"
     duration = float(data.get("format", {}).get("duration", 0) or 0)
-    if not 12 <= duration <= 60:
-        return False, f"video duration outside 12-60 seconds: {duration:.2f}"
+    duration_ok, duration_reason = validate_shorts_duration(duration)
+    if not duration_ok:
+        return False, duration_reason
     return True, f"validated {width}x{height}, {duration:.2f}s, audio/video, thumbnail and captions"
 
 
