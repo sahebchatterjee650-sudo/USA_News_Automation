@@ -1212,9 +1212,8 @@ def create_presenter_studio_scene(headline, index, presenter_image):
 
 def get_news_image(headline, summary, index):
     """
-    Prefer a photorealistic contextual AI visual from the free Hugging Face Space.
-    If the public Space is unavailable, fall back to an original local editorial
-    illustration. Never portray an invented scene as documentary evidence.
+    Supply a topic illustration while reserving the run's one shared free
+    Hugging Face generation attempt for the fictional presenter.
     """
     # Reserve the run's limited free Hugging Face generation attempt for the
     # recurring synthetic presenter. Story visuals use licensed footage/images
@@ -1874,9 +1873,14 @@ def make_video(headline, script, index, news_image=None, summary=""):
     visuals = get_story_visuals(headline, summary, script, index, news_image)
     presenter_image = generate_ai_presenter_image(index)
     if presenter_image:
-        # Interleave the studio presenter with story footage so both remain
-        # prominent. Reuse the same synthetic anchor portrait for this run.
-        visuals.insert(min(2, len(visuals)), presenter_image)
+        # Keep presenter and story footage close to equal screen time:
+        # four presenter studio beats interleaved with five story visuals.
+        interleaved = []
+        for scene_no, scene_path in enumerate(visuals):
+            interleaved.append(scene_path)
+            if scene_no < 4:
+                interleaved.append(presenter_image)
+        visuals = interleaved
     if not visuals:
         print("VIDEO SKIPPED: no acceptable visual scenes were available.")
         return False
