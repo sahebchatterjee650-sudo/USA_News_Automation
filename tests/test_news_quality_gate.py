@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from news_quality_gate import classify_category, trend_relevance, is_near_duplicate, validate_rendered_assets, split_visual_segments, visual_scene_label
+from news_quality_gate import classify_category, trend_relevance, is_near_duplicate, validate_rendered_assets, split_visual_segments, visual_scene_label, validate_shorts_duration
 
 
 class NewsQualityGateTests(unittest.TestCase):
@@ -93,6 +93,15 @@ class NewsQualityGateTests(unittest.TestCase):
     def test_visual_scene_cards_are_five_distinct_labels(self):
         labels = [visual_scene_label(i) for i in range(1, 6)]
         self.assertEqual(len(set(labels)), 5)
+
+    def test_shorts_duration_enforces_30_to_60_second_specification(self):
+        for duration in (30, 45, 60):
+            ok, reason = validate_shorts_duration(duration)
+            self.assertTrue(ok, reason)
+        for duration in (12, 26.3, 60.01):
+            ok, reason = validate_shorts_duration(duration)
+            self.assertFalse(ok)
+            self.assertIn("30-60", reason)
 
     def test_missing_rendered_asset_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
