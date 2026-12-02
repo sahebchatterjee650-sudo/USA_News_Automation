@@ -1,0 +1,47 @@
+name: Digital Orbit Cinematic and Lip-Sync Test
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "main.py"
+      - "scripts/presenter_render_test.py"
+      - "scripts/footage_library.py"
+      - "assets/cinematic_footage/**"
+      - ".github/workflows/presenter-render-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render-hybrid-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout PR
+        uses: actions/checkout@v7.0.1
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install FFmpeg and fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+      - name: Install free runtime clients
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "Pillow>=10" "gradio_client>=1.0" "requests>=2.31" "edge-tts>=7"
+      - name: Generate presenter, voice, lip-sync and licensed footage
+        env:
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+        run: python scripts/presenter_render_test.py
+      - name: Upload hybrid preview and attribution
+        if: always()
+        uses: actions/upload-artifact@v6.0.0
+        with:
+          name: digital-orbit-cinematic-lipsync-test
+          path: presenter-test-output/
+          if-no-files-found: warn
+          retention-days: 7

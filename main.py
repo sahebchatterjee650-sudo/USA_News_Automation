@@ -1125,22 +1125,99 @@ def create_story_illustration(headline, summary, index):
     return path
 
 
+PRESENTER_IMAGE_PATH = None
+
+def generate_ai_presenter_image(index):
+    """Create one fictional Digital Orbit anchor portrait per Actions run using a shared free HF Space."""
+    global HF_AI_DISABLED, HF_AI_ATTEMPTED, PRESENTER_IMAGE_PATH
+    if PRESENTER_IMAGE_PATH and Path(PRESENTER_IMAGE_PATH).exists():
+        return Path(PRESENTER_IMAGE_PATH)
+    if HF_AI_DISABLED or HF_AI_ATTEMPTED:
+        print("AI presenter unavailable in this run; using footage-only scene sequence.")
+        return None
+    if os.getenv("ENABLE_HF_IMAGE_GENERATION", "true").lower() not in ("1", "true", "yes"):
+        print("AI presenter generation disabled by configuration.")
+        return None
+    HF_AI_ATTEMPTED = True
+    prompt = (
+        "Create a photorealistic fictional adult female American television news presenter, "
+        "professional and credible, short neat chestnut-brown hair, wearing a cobalt blue "
+        "professional blazer, seated behind a modern newsroom desk, hands naturally resting "
+        "on the desk, looking directly at the camera with a calm confident expression. "
+        "Modern blue-and-red broadcast newsroom, subtle world map screens, soft studio lighting, "
+        "medium waist-up portrait, realistic skin texture and natural human proportions. "
+        "This is a completely fictional synthetic presenter, not resembling any real person. "
+        "Vertical 9:16 framing, presenter placed slightly to the right with clean negative "
+        "space on the left. No text, no letters, no logos, no watermark, no captions."
+    )
+    try:
+        from gradio_client import Client
+        token = os.getenv("HF_TOKEN", "").strip() or None
+        client = Client("mrfakename/Z-Image-Turbo", token=token, verbose=False)
+        result = client.predict(
+            prompt=prompt, height=1344, width=768, num_inference_steps=9,
+            seed=20261201, randomize_seed=False, api_name="/generate_image"
+        )
+        generated = result[0] if isinstance(result, (tuple, list)) else result
+        if isinstance(generated, dict):
+            generated = generated.get("path") or generated.get("url")
+        if not generated:
+            raise ValueError("Hugging Face Space returned no presenter image")
+        image = generated.convert("RGB") if isinstance(generated, Image.Image) else Image.open(generated).convert("RGB")
+        if image.width < 512 or image.height < 768:
+            raise ValueError(f"Presenter resolution too small: {image.size}")
+        path = VIDEO_DIR / "digital_orbit_ai_presenter.jpg"
+        image = ImageOps.fit(image, (768, 1365), method=Image.Resampling.LANCZOS, centering=(0.58, 0.42))
+        image.save(path, "JPEG", quality=93, optimize=True)
+        PRESENTER_IMAGE_PATH = path
+        print("FICTIONAL AI PRESENTER CREATED:", path)
+        return path
+    except Exception as error:
+        message = str(error)
+        print("Free AI presenter generation unavailable:", message[:240])
+        if any(term in message.lower() for term in ("zerogpu", "quota", "exceeded", "rate limit", "too many requests")):
+            HF_AI_DISABLED = True
+        return None
+
+
+def create_presenter_studio_scene(headline, index, presenter_image):
+    """Build a branded studio frame around the fictional AI anchor portrait."""
+    canvas = Image.new("RGB", (WIDTH, HEIGHT), (5, 12, 27))
+    draw = ImageDraw.Draw(canvas)
+    for y in range(HEIGHT):
+        blend = y / HEIGHT
+        draw.line((0, y, WIDTH, y), fill=(int(5+8*blend), int(14+18*blend), int(31+30*blend)))
+    draw.rectangle((0, 0, WIDTH, 230), fill=(105, 8, 24))
+    draw.text((52, 48), "DIGITAL ORBIT", font=get_font(58, True), fill="white")
+    draw.text((54, 132), "USA NEWS  /  LIVE UPDATE", font=get_font(30, True), fill=(110, 215, 255))
+    draw.rectangle((0, 235, WIDTH, 247), fill=(25, 170, 225))
+    photo = Image.open(presenter_image).convert("RGB")
+    photo = ImageOps.fit(photo, (760, 1320), method=Image.Resampling.LANCZOS, centering=(0.55, 0.43))
+    # Portrait occupies the right side of a studio-style composition.
+    canvas.paste(photo, (290, 300))
+    draw = ImageDraw.Draw(canvas)
+    draw.rectangle((0, 300, 310, 1620), fill=(7, 20, 42))
+    draw.text((38, 390), "TOP", font=get_font(42, True), fill=(65, 205, 245))
+    draw.text((38, 452), "STORY", font=get_font(48, True), fill="white")
+    wrapped = draw_wrapped_text(draw, headline, get_font(38, True), 245, 9)
+    y = 560
+    for line in wrapped:
+        draw.text((38, y), line, font=get_font(34, True), fill="white")
+        y += 52
+    draw.rectangle((0, 1640, WIDTH, 1815), fill=(150, 12, 34))
+    draw.text((48, 1685), "DIGITAL ORBIT  •  CLEAR US NEWS", font=get_font(34, True), fill="white")
+    draw.text((48, 1745), "Independent visual explainer", font=get_font(27), fill=(230, 235, 245))
+    return canvas
+
+
 def get_news_image(headline, summary, index):
     """
-    Prefer a photorealistic contextual AI visual from the free Hugging Face Space.
-    If the public Space is unavailable, fall back to an original local editorial
-    illustration. Never portray an invented scene as documentary evidence.
+    Supply a topic illustration while reserving the run's one shared free
+    Hugging Face generation attempt for the fictional presenter.
     """
-    try:
-        ai_image = generate_free_ai_news_image(
-            headline, summary, index, visual_no=0
-        )
-        if ai_image and Path(ai_image).exists():
-            print("Using photorealistic AI visual for story:", index)
-            return Path(ai_image)
-    except Exception as error:
-        print("AI visual unavailable; using local artwork:", str(error)[:200])
-
+    # Reserve the run's limited free Hugging Face generation attempt for the
+    # recurring synthetic presenter. Story visuals use licensed footage/images
+    # and original local illustrations as a no-cost fallback.
     try:
         return create_story_illustration(headline, summary, index)
     except Exception as error:
@@ -1661,6 +1738,7 @@ def download_commons_visual_for_segment(headline, segment, index, visual_no):
 
 def get_story_visuals(headline, summary, script, index, fallback_image=None):
     """Build a hybrid scene sequence: licensed real photos first, then local art."""
+    from scripts.footage_library import select_footage
     visuals = []
     if fallback_image and Path(fallback_image).exists():
         visuals.append(Path(fallback_image))
@@ -1669,14 +1747,28 @@ def get_story_visuals(headline, summary, script, index, fallback_image=None):
     for visual_no, segment in enumerate(segments, 1):
         image_path = None
 
-        # Prefer a relevant, openly licensed real-world image for each scene.
-        # Provider functions enforce license filters and attribution.
+        # Prefer a matching, locally curated real moving clip before any still image.
+        # Every local clip must exist in the manifest with an accepted reuse licence.
         try:
-            image_path = download_visual_for_segment(
-                headline, segment, index, visual_no
-            )
+            local_matches = select_footage(headline, segment, limit=1)
+            if local_matches:
+                image_path, metadata = local_matches[0]
+                IMAGE_ATTRIBUTIONS.append(
+                    f"CINEMATIC VIDEO | {metadata['title']} | {metadata['creator']} | "
+                    f"{metadata['license']} | {metadata['license_url']} | {metadata['source']}"
+                )
         except Exception as error:
-            print("Openverse scene lookup failed:", str(error)[:160])
+            print("Local cinematic footage library unavailable:", str(error)[:180])
+
+        # If no suitable moving footage is in the library, use the licensed-photo providers.
+        # Provider functions enforce license filters and attribution.
+        if not image_path:
+            try:
+                image_path = download_visual_for_segment(
+                    headline, segment, index, visual_no
+                )
+            except Exception as error:
+                print("Openverse scene lookup failed:", str(error)[:160])
 
         if not image_path:
             try:
@@ -1734,21 +1826,54 @@ def get_story_visuals(headline, summary, script, index, fallback_image=None):
 
 
 def create_story_slideshow(headline, index, visuals, duration):
-    slide_paths = []
-    for visual_no, image_path in enumerate(visuals, 1):
-        slide_path = VIDEO_DIR / f"slide_{index:02}_{visual_no:02}.png"
-        create_background(headline, index, image_path, output_path=slide_path)
-        slide_paths.append(slide_path)
-    concat_path = VIDEO_DIR / f"slideshow_{index:02}.txt"
-    per_slide = duration / max(1, len(slide_paths))
-    lines = []
-    for slide_path in slide_paths:
-        safe = slide_path.resolve().as_posix().replace("'", "'\\''")
-        lines.extend([f"file '{safe}'", f"duration {per_slide:.3f}"])
-    safe_last = slide_paths[-1].resolve().as_posix().replace("'", "'\\''")
-    lines.append(f"file '{safe_last}'")
-    concat_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return concat_path
+    """Render real video clips and animated stills into one vertical MP4 timeline."""
+    segment_dir = VIDEO_DIR / f"segments_{index:02}"
+    segment_dir.mkdir(parents=True, exist_ok=True)
+    segment_paths = []
+    frames = max(1, round((duration / max(1, len(visuals))) * 25))
+    segment_duration = frames / 25.0
+
+    for visual_no, visual_path in enumerate(visuals, 1):
+        visual_path = Path(visual_path)
+        segment_path = segment_dir / f"segment_{visual_no:02}.mp4"
+        if visual_path.suffix.lower() in {".mp4", ".mov", ".m4v", ".webm", ".mkv"}:
+            command = [
+                "ffmpeg", "-y", "-stream_loop", "-1", "-i", str(visual_path),
+                "-frames:v", str(frames),
+                "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,"
+                       "crop=1080:1920,setsar=1,fps=25,format=yuv420p",
+                "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                "-pix_fmt", "yuv420p", "-r", "25", "-movflags", "+faststart",
+                str(segment_path)
+            ]
+        else:
+            command = [
+                "ffmpeg", "-y", "-loop", "1", "-i", str(visual_path),
+                "-frames:v", str(frames),
+                "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,"
+                       "crop=1080:1920,setsar=1,"
+                       "zoompan=z='min(zoom+0.00035,1.035)':d=1:s=1080x1920:fps=25,"
+                       "format=yuv420p",
+                "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                "-pix_fmt", "yuv420p", "-r", "25", "-movflags", "+faststart",
+                str(segment_path)
+            ]
+        run_command(command)
+        if not segment_path.exists() or segment_path.stat().st_size < 20_000:
+            raise RuntimeError(f"Scene segment {visual_no} failed validation.")
+        segment_paths.append(segment_path)
+
+    concat_list = VIDEO_DIR / f"segments_{index:02}.txt"
+    lines = [f"file '{p.resolve().as_posix()}'" for p in segment_paths]
+    concat_list.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    slideshow_path = VIDEO_DIR / f"slideshow_{index:02}.mp4"
+    run_command([
+        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list),
+        "-c", "copy", "-movflags", "+faststart", str(slideshow_path)
+    ])
+    if not slideshow_path.exists() or slideshow_path.stat().st_size < 100_000:
+        raise RuntimeError("Hybrid cinematic slideshow MP4 failed validation.")
+    return slideshow_path
 
 
 def create_shorts_thumbnail(headline, index, hero_image):
@@ -1791,20 +1916,31 @@ def make_video(headline, script, index, news_image=None, summary=""):
         return False
 
     visuals = get_story_visuals(headline, summary, script, index, news_image)
+    presenter_image = generate_ai_presenter_image(index)
+    if presenter_image:
+        # Keep presenter and story footage close to equal screen time:
+        # four presenter studio beats interleaved with five story visuals.
+        interleaved = []
+        for scene_no, scene_path in enumerate(visuals):
+            interleaved.append(scene_path)
+            if scene_no < 4:
+                interleaved.append(presenter_image)
+        visuals = interleaved
     if not visuals:
         print("VIDEO SKIPPED: no acceptable visual scenes were available.")
         return False
-    thumbnail_path = create_shorts_thumbnail(headline, index, visuals[0])
-    concat_path = create_story_slideshow(headline, index, visuals, duration)
-    print("Story slideshow slides:", len(visuals), "Thumbnail:", thumbnail_path)
+    thumbnail_hero = next(
+        (item for item in visuals if Path(item).suffix.lower() not in {".mp4", ".mov", ".m4v", ".webm", ".mkv"}),
+        visuals[0]
+    )
+    thumbnail_path = create_shorts_thumbnail(headline, index, thumbnail_hero)
+    slideshow_path = create_story_slideshow(headline, index, visuals, duration)
+    print("Story slideshow scenes:", len(visuals), "Hybrid timeline:", slideshow_path,
+          "Thumbnail:", thumbnail_path)
 
     ass = filter_path(ass_path)
     video_filter = (
-        "scale=1080:1920:force_original_aspect_ratio=increase,"
-        "crop=1080:1920,setsar=1,"
-        "zoompan=z='1+0.035*(0.5-0.5*cos(PI*on/100))':"
-        "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-        f"d={max(1, round(duration * 25 / max(1, len(visuals))))}:s=1080x1920:fps=25,"
+        "setsar=1,"
         "eq=contrast=1.045:saturation=1.08:brightness=-0.008,"
         "unsharp=5:5:0.35:3:3:0.15,vignette=PI/5,"
         f"ass=filename='{ass}':fontsdir='/usr/share/fonts/truetype/dejavu',"
@@ -1838,7 +1974,7 @@ def make_video(headline, script, index, news_image=None, summary=""):
 
     try:
         run_command([
-            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_path),
+            "ffmpeg", "-y", "-i", str(slideshow_path),
             "-i", str(audio_path), "-vf", video_filter, "-af", audio_filter,
             "-t", str(duration), "-c:v", "libx264", "-preset", "medium", "-crf", "21",
             "-pix_fmt", "yuv420p", "-r", "25", "-c:a", "aac", "-b:a", "160k",
@@ -1904,6 +2040,9 @@ def passes_fast_clear_reliable_gate(entry, headline, link, summary):
 
 
 def main():
+
+    from scripts.footage_library import reset_usage
+    reset_usage()
 
     print("===================================")
     print("DIGITAL ORBIT USA NEWS")
@@ -2166,8 +2305,9 @@ PUBLISHER MATERIAL:
                         headline=headline,
                         source_url=link,
                         index=video_count,
-                        contains_synthetic_media=any(
-                            VIDEO_DIR.glob(f"ai_visual_{next_index:02}_*.jpg")
+                        contains_synthetic_media=(
+                            any(VIDEO_DIR.glob(f"ai_visual_{next_index:02}_*.jpg"))
+                            or (VIDEO_DIR / "digital_orbit_ai_presenter.jpg").exists()
                         )
                     )
                     print("YOUTUBE UPLOAD SUCCESS:", youtube_result)

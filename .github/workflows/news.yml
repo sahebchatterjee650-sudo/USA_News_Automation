@@ -215,6 +215,7 @@ jobs:
             output_videos/daily_top_3.txt
             output_videos/growth_priority_report.txt
             output_videos/image_attributions.txt
+            output_videos/digital_orbit_ai_presenter.jpg
             output_videos/scripts.txt
           if-no-files-found: ignore
           retention-days: 14
