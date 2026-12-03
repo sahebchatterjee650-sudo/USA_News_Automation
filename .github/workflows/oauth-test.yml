@@ -51,7 +51,7 @@ jobs:
           print("TOKEN JSON HAS EXPIRY:", bool(creds.expiry))
           print("REQUIRED SCOPES PRESENT:", not missing)
           if missing:
-              print("MISSING REQUIRED SCOPE COUNT:", len(missing))
+              print("MISSING REQUIRED SCOPES:", ", ".join(sorted(missing)))
               raise SystemExit("FAIL: Secret token JSON does not record all required YouTube scopes. Recreate and update the secret from the verified local token.json.")
 
           if creds.expired and creds.refresh_token:
