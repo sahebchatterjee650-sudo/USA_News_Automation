@@ -1984,7 +1984,7 @@ def main():
                   "|", reason, "|", (candidate.get("title") or "")[:140])
             if eligible:
                 selected.append(candidate)
-        feed_entries = selected[:1]
+        feed_entries = selected[:10]
         if not feed_entries:
             print("BREAKING SCAN COMPLETE: no qualifying high-impact story; no video published.")
             return
@@ -2251,7 +2251,7 @@ PUBLISHER MATERIAL:
 
     # Breaking scans publish only the urgent story; routine scans include weather segments.
     if not breaking_only:
-            try:
+        try:
             from weather_report import build_weather_briefing
             weather = build_weather_briefing(VIDEO_DIR)
             weather_headline = weather["headline"]
