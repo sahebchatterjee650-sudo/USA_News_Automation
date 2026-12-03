@@ -31,17 +31,31 @@ jobs:
           from google.oauth2.credentials import Credentials
           from googleapiclient.discovery import build
 
-          scopes = [
+          required_scopes = {
               "https://www.googleapis.com/auth/youtube.upload",
               "https://www.googleapis.com/auth/youtube.readonly",
-          ]
+          }
           raw = os.environ.get("YOUTUBE_TOKEN_JSON", "").strip()
           if not raw:
               raise SystemExit("FAIL: YOUTUBE_TOKEN_JSON secret is missing.")
 
           info = json.loads(raw)
-          creds = Credentials.from_authorized_user_info(info, scopes)
+          # Respect the scopes recorded in the authorized-user token file.
+          # Passing a new scope list here can cause refresh to request scopes
+          # that were not actually granted to this refresh token.
+          creds = Credentials.from_authorized_user_info(info)
+
+          stored_scopes = set(creds.scopes or ())
+          missing = required_scopes - stored_scopes
+          print("TOKEN JSON HAS REFRESH TOKEN:", bool(creds.refresh_token))
+          print("TOKEN JSON HAS EXPIRY:", bool(creds.expiry))
+          print("REQUIRED SCOPES PRESENT:", not missing)
+          if missing:
+              print("MISSING REQUIRED SCOPE COUNT:", len(missing))
+              raise SystemExit("FAIL: Secret token JSON does not record all required YouTube scopes. Recreate and update the secret from the verified local token.json.")
+
           if creds.expired and creds.refresh_token:
+              print("ACCESS TOKEN EXPIRED: attempting refresh with token-recorded scopes")
               creds.refresh(Request())
           if not creds.valid:
               raise SystemExit("FAIL: OAuth credentials are invalid or cannot refresh.")
