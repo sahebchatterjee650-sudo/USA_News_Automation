@@ -1936,16 +1936,21 @@ def passes_fast_clear_reliable_gate(entry, headline, link, summary):
 
 
 def passes_us_audience_relevance_gate(headline, source_text):
-    """Require a source-explicit US connection; publisher nationality alone is not enough."""
+    """Require a meaningful, source-explicit US connection.
+
+    This is a conservative keyword screen, not a semantic fact-check. Avoid
+    treating a bare Washington mention or publisher location as US relevance.
+    """
     text = f" {headline or ''} {source_text or ''} ".lower()
-    text = re.sub(r"[^a-z0-9. ]+", " ", text)
+    text = re.sub(r"[^a-z0-9]+", " ", text)
     markers = (
-        "united states", "u.s.", "u.s ", "usa", "american", "americans",
-        "washington", "white house", "congress", "senate", "supreme court",
+        "united states", "u s", "usa", "american", "americans",
+        "white house", "congress", "senate", "supreme court",
         "federal government", "federal reserve", "department of labor",
         "social security", "medicare", "medicaid", "us citizens",
         "us workers", "us consumers", "us military", "us border",
         "us economy", "us market", "us airlines", "us airports",
+        "washington dc", "district of columbia", "washington state",
         "new york", "california", "texas", "florida", "alaska", "hawaii",
         "alabama", "arizona", "arkansas", "colorado", "connecticut",
         "delaware", "georgia", "idaho", "illinois", "indiana", "iowa",
@@ -1955,10 +1960,9 @@ def passes_us_audience_relevance_gate(headline, source_text):
         "new jersey", "new mexico", "north carolina", "north dakota",
         "ohio", "oklahoma", "oregon", "pennsylvania", "rhode island",
         "south carolina", "south dakota", "tennessee", "utah", "vermont",
-        "virginia", "washington state", "west virginia", "wisconsin",
-        "wyoming", "district of columbia", "puerto rico"
+        "virginia", "west virginia", "wisconsin", "wyoming", "puerto rico"
     )
-    return any(marker in text for marker in markers)
+    return any(re.search(r"\\b" + re.escape(marker) + r"\\b", text) for marker in markers)
 
 
 def main():
