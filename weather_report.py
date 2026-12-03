@@ -129,9 +129,9 @@ def _active_alerts():
             continue
         same_codes = ((p.get("geocode") or {}).get("SAME") or [])
         states = sorted({
-            STATE_FIPS.get(str(code)[:2])
+            STATE_FIPS.get(str(code)[1:3] if len(str(code)) >= 6 else str(code)[:2])
             for code in same_codes if len(str(code)) >= 2
-            and STATE_FIPS.get(str(code)[:2])
+            and STATE_FIPS.get(str(code)[1:3] if len(str(code)) >= 6 else str(code)[:2])
         })
         results.append({
             "event": event,
@@ -245,7 +245,7 @@ def build_weather_briefing(output_dir="output_videos"):
         )
 
     temp_line = (
-        f'Across our ten-city US sample, readings range from '
+        f'Across our {len(city_rows)}-city US sample, readings range from '
         f'{coldest["temperature"]["fahrenheit"]} degrees in {coldest["city"]}, '
         f'{coldest["state"]}, to {warmest["temperature"]["fahrenheit"]} degrees in '
         f'{warmest["city"]}, {warmest["state"]}.'
@@ -281,7 +281,7 @@ def build_weather_briefing(output_dir="output_videos"):
         "errors": errors,
         "source": "https://www.weather.gov/",
         "api_source": BASE,
-        "coverage_note": "Ten representative cities across ten states; not a complete 50-state temperature survey.",
+        "coverage_note": f'{len(city_rows)} representative cities across {len({row["state"] for row in city_rows})} states; not a complete 50-state temperature survey.',
     }
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
