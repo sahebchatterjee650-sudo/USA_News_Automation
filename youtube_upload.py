@@ -175,9 +175,12 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
     if not path.exists() or path.stat().st_size < 100_000:
         raise RuntimeError(f"Video file is missing or too small: {path}")
 
-    if _first_publish_time is None:
-        _first_publish_time = first_future_publish_time()
-    publish_at = _first_publish_time + timedelta(minutes=15 * index)
+    if publish_immediately:
+        publish_at = datetime.now(ET) + timedelta(minutes=1)
+    else:
+        if _first_publish_time is None:
+            _first_publish_time = first_future_publish_time()
+        publish_at = _first_publish_time + timedelta(minutes=15 * index)
 
     youtube = get_youtube_service()
     # Keep the publisher's factual headline recognizable; avoid misleading clickbait.
