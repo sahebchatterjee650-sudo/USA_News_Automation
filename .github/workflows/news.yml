@@ -175,6 +175,7 @@ jobs:
           ffprobe -version
 
           python -c "import feedparser, edge_tts; from PIL import Image; print('Core packages are ready; Gemini is optional.')"
+          python -m py_compile main.py weather_report.py youtube_upload.py
 
       # =================================
       # GENERATE VIDEOS
