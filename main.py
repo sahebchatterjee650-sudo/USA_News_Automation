@@ -966,7 +966,7 @@ def create_daily_top3_assets(stories):
     lines = ["DIGITAL ORBIT — DAILY TOP 3", ""]
     for number, (headline, url) in enumerate(stories[:3], 1):
         lines.extend([f"{number}. {headline}", f"Source: {url}", ""])
-    lines.append("Follow DigitalOrbit for concise, source-linked US news updates.")
+    lines.append("Subscribe to Digital Orbit for concise, source-linked US news updates.")
     path = VIDEO_DIR / "daily_top_3.txt"
     path.write_text("\n".join(lines), encoding="utf-8")
     print("DAILY TOP 3 BRIEF CREATED:", path)
@@ -1319,7 +1319,7 @@ def create_background(headline, index, news_image=None, output_path=None):
               font=get_font(25, True), fill="white", anchor="mm")
     draw.text((540, 1490), "CLEAR FACTS. IMPORTANT STORIES.",
               font=get_font(29, True), fill=(225, 235, 248), anchor="mm")
-    draw.text((540, 1660), "FOLLOW DIGITAL ORBIT",
+    draw.text((540, 1660), "SUBSCRIBE TO DIGITAL ORBIT",
               font=get_font(34, True), fill=accent, anchor="mm")
     draw.text((540, 1740), "INDEPENDENT NEWS BRIEFING",
               font=get_font(23, True), fill=(170, 190, 210), anchor="mm")
@@ -1823,7 +1823,7 @@ def make_video(headline, script, index, news_image=None, summary=""):
     )
     ticker_path = VIDEO_DIR / f"ticker_{index:02}.txt"
     ticker_path.write_text(
-        f"BREAKING NEWS  •  {headline.upper()}  •  FOLLOW DIGITAL ORBIT FOR UPDATES",
+        f"BREAKING NEWS  •  {headline.upper()}  •  SUBSCRIBE TO DIGITAL ORBIT FOR CLEAR US NEWS",
         encoding="utf-8"
     )
     ticker_file = filter_path(ticker_path)
