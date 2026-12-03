@@ -2202,6 +2202,78 @@ PUBLISHER MATERIAL:
                 str(error)[:500]
             )
 
+    # Add one separately rendered official US weather briefing after the regular news batch.
+    # Weather failures are isolated so a temporary NWS outage cannot cancel completed news.
+    try:
+        from weather_report import build_weather_briefing
+        weather = build_weather_briefing(VIDEO_DIR)
+        weather_headline = weather["headline"]
+        weather_script = weather["script"]
+        weather_summary = (
+            "Official National Weather Service weather observations, city forecasts, "
+            "and active alerts. " + " ".join(
+                f'{row["city"]}, {row["state"]}: '
+                f'{row["temperature"]["fahrenheit"]} degrees Fahrenheit; '
+                + " ".join(
+                    p.get("short_forecast", "")
+                    for p in row.get("forecast", [])[:2]
+                )
+                for row in weather.get("cities", [])
+            )
+            + " " + " ".join(
+                f'{a["event"]} {a["severity"]} {a["area"]}.'
+                for a in weather.get("alerts", [])[:15]
+            )
+        )
+        print("WEATHER BRIEFING READY:", weather_headline)
+        print("WEATHER SCRIPT WORDS:", len(weather_script.split()))
+        print("WEATHER CITY DATA:", len(weather.get("cities", [])))
+        print("WEATHER ACTIVE ALERTS:", len(weather.get("alerts", [])))
+
+        if 40 <= len(weather_script.split()) <= 85:
+            weather_index = video_count + 1
+            weather_image = create_story_illustration(
+                weather_headline, weather_summary, 800 + weather_index
+            )
+            weather_success = make_video(
+                weather_headline, weather_script, weather_index,
+                weather_image, weather_summary
+            )
+            if weather_success:
+                from news_quality_gate import validate_rendered_assets
+                weather_video = VIDEO_DIR / f"news_{weather_index:02}.mp4"
+                weather_thumbnail = VIDEO_DIR / f"thumbnail_{weather_index:02}.jpg"
+                weather_captions = VIDEO_DIR / f"captions_{weather_index:02}.ass"
+                weather_ok, weather_reason = validate_rendered_assets(
+                    weather_video, weather_thumbnail, weather_captions
+                )
+                if not weather_ok:
+                    raise RuntimeError("Weather Short failed quality gate: " + weather_reason)
+
+                from youtube_upload import upload_video
+                weather_upload = upload_video(
+                    video_path=weather_video,
+                    headline=weather_headline,
+                    source_url=weather["source"],
+                    index=video_count,
+                    contains_synthetic_media=False
+                )
+                print("WEATHER SHORT UPLOAD SUCCESS:", weather_upload)
+                video_count += 1
+                scripts.append(
+                    f"HEADLINE: {weather_headline}\n"
+                    f"SOURCE: {weather['source']}\n"
+                    f"VOICE: {get_voice(weather_index)}\n\n"
+                    f"{weather_script}"
+                )
+                save_scripts()
+            else:
+                print("WEATHER SHORT SKIPPED: rendered audio/video did not pass duration or render checks.")
+        else:
+            print("WEATHER SHORT SKIPPED: script length outside 40-85 words.")
+    except Exception as weather_error:
+        print("WEATHER BRIEFING FAILED (news batch remains valid):", str(weather_error)[:700])
+
     save_scripts()
     create_daily_top3_assets(created_stories)
     save_image_attributions()
