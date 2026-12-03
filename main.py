@@ -1986,8 +1986,64 @@ def main():
                 selected.append(candidate)
         feed_entries = selected[:10]
         if not feed_entries:
-            print("BREAKING SCAN COMPLETE: no qualifying high-impact story; no video published.")
-            return
+            print("BREAKING SCAN: no qualifying news headline; checking official NWS alerts.")
+            try:
+                from weather_report import build_weather_briefing
+                weather = build_weather_briefing(VIDEO_DIR)
+                urgent_alerts = [
+                    alert for alert in weather.get("alerts", [])
+                    if alert.get("severity") in ("Extreme", "Severe")
+                    and "warning" in alert.get("event", "").lower()
+                ]
+                if not urgent_alerts:
+                    print("BREAKING SCAN COMPLETE: no urgent news or Extreme/Severe NWS warning.")
+                    return
+
+                weather_headline = weather["headline"]
+                weather_script = weather["script"]
+                weather_summary = (
+                    "Official National Weather Service observations, forecasts and active alerts. "
+                    + " ".join(
+                        f'{a["event"]} {a["severity"]} affecting {a["area"]}.'
+                        for a in urgent_alerts[:5]
+                    )
+                )
+                print("URGENT NWS ALERT DETECTED:", len(urgent_alerts))
+                weather_image = create_story_illustration(
+                    weather_headline, weather_summary, 9901
+                )
+                weather_ok = make_video(
+                    weather_headline, weather_script, 1,
+                    weather_image, weather_summary
+                )
+                if not weather_ok:
+                    raise RuntimeError("Urgent NWS weather Short could not be rendered.")
+
+                from news_quality_gate import validate_rendered_assets
+                video_asset = VIDEO_DIR / "news_01.mp4"
+                thumbnail_asset = VIDEO_DIR / "thumbnail_01.jpg"
+                captions_asset = VIDEO_DIR / "captions_01.ass"
+                valid, reason = validate_rendered_assets(
+                    video_asset, thumbnail_asset, captions_asset
+                )
+                if not valid:
+                    raise RuntimeError("Urgent NWS weather Short failed quality gate: " + reason)
+
+                from youtube_upload import upload_video
+                result = upload_video(
+                    video_path=video_asset,
+                    headline=weather_headline,
+                    source_url=weather["source"],
+                    index=0,
+                    contains_synthetic_media=False,
+                    publish_immediately=True
+                )
+                print("URGENT NWS WEATHER SHORT PUBLISHED:", result)
+                return
+            except Exception as weather_error:
+                raise RuntimeError(
+                    "Breaking-news scan found no news candidate and the NWS alert check failed."
+                ) from weather_error
 
     if not feed_entries:
         raise RuntimeError("No RSS news received from any configured source.")
