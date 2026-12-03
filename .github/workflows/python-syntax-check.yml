@@ -1,0 +1,30 @@
+name: Digital Orbit Python Syntax Check
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "main.py"
+      - "weather_report.py"
+      - "youtube_upload.py"
+      - ".github/workflows/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  syntax-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Compile modified Python modules
+        run: |
+          python -m py_compile main.py weather_report.py youtube_upload.py
+          echo "All modified Python modules passed syntax validation."
