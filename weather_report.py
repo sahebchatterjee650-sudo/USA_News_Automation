@@ -189,30 +189,34 @@ def build_weather_briefing(output_dir="output_videos"):
         and any(term in x["event"].lower() for term in (
             "warning", "watch", "advisory"
         ))
-    ][:3]
+    ][:1]
 
     alert_line = ""
     if priority_alerts:
-        alert_bits = []
-        for alert in priority_alerts:
-            state_text = ", ".join(alert["states"][:3]) if alert["states"] else alert["area"][:65]
-            alert_bits.append(f'{alert["event"]} affecting {state_text}')
-        alert_line = " Active National Weather Service alerts include " + "; ".join(alert_bits) + "."
+        alert = priority_alerts[0]
+        state_text = ", ".join(alert["states"][:2]) if alert["states"] else alert["area"][:55]
+        alert_line = f' NWS alert: {alert["event"]} for {state_text}.'
     else:
-        alert_line = " No severe or moderate warning was returned in the current active-alert check."
+        alert_line = " No severe or moderate warning appeared in the active-alert check."
 
     forecast_bits = []
     for row in city_rows:
         for period in row["forecast"][:2]:
             desc = (period.get("short_forecast") or "").strip()
             if desc and re.search(r"rain|snow|storm|thunder|wind|flood|ice", desc, re.I):
-                forecast_bits.append(f'{row["city"]}, {row["state"]}: {desc}')
+                forecast_bits.append(f'{row["city"]}: {desc}')
                 break
-        if len(forecast_bits) >= 2:
+        if len(forecast_bits) >= 1:
             break
     forecast_line = ""
     if forecast_bits:
-        forecast_line = " Near-term forecasts include " + " and ".join(forecast_bits) + "."
+        forecast_line = " Next forecast: " + forecast_bits[0] + "."
+
+    spotlights = []
+    for row in (city_rows[1:4]):
+        temp = row["temperature"]["fahrenheit"]
+        spotlights.append(f'{row["city"]} is {temp} degrees')
+    spotlight_line = " " + "; ".join(spotlights) + "." if spotlights else ""
 
     source_summary = [
         f"Briefing generated at {now.isoformat()}.",
@@ -241,28 +245,30 @@ def build_weather_briefing(output_dir="output_videos"):
         )
 
     temp_line = (
-        f'Across our selected US cities, temperatures range from '
+        f'Across our ten-city US sample, readings range from '
         f'{coldest["temperature"]["fahrenheit"]} degrees in {coldest["city"]}, '
         f'{coldest["state"]}, to {warmest["temperature"]["fahrenheit"]} degrees in '
         f'{warmest["city"]}, {warmest["state"]}.'
     )
-    middle = alert_line + forecast_line
     script = (
         "Here is your United States weather briefing. "
-        + temp_line + middle
-        + " These are selected city readings, not every state. "
-        + "Check your local National Weather Service alert before travelling. "
+        + temp_line + spotlight_line + alert_line + forecast_line
+        + " These are selected city readings, not all fifty states. "
+        + "Check your county alert before travelling. "
         + "For clear US news and weather updates, subscribe to Digital Orbit."
     )
-    words = len(script.split())
-    if words > 85:
-        # Remove the optional forecast detail first to retain an accurate, short script.
+    if len(script.split()) > 85:
         script = (
             "Here is your United States weather briefing. "
-            + temp_line + alert_line
-            + " These are selected city readings, not every state. "
-            + "Check your local National Weather Service alert before travelling. "
+            + temp_line + spotlight_line + alert_line
+            + " These are selected city readings, not all fifty states. "
+            + "Check your county alert before travelling. "
             + "For clear US news and weather updates, subscribe to Digital Orbit."
+        )
+    if len(script.split()) < 60:
+        script = script.replace(
+            "Check your county alert before travelling.",
+            "Forecasts can change quickly, so check your county alert before travelling."
         )
 
     headline = f"USA Weather Briefing — {now.strftime('%b %d %Y %H%M UTC')}"
