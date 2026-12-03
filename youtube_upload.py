@@ -169,7 +169,7 @@ def first_future_publish_time():
     return selected
 
 
-def upload_video(video_path, headline, source_url="", index=0, contains_synthetic_media=False):
+def upload_video(video_path, headline, source_url="", index=0, contains_synthetic_media=False, publish_immediately=False):
     global _first_publish_time
     path = Path(video_path)
     if not path.exists() or path.stat().st_size < 100_000:
@@ -234,6 +234,18 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
     all_tags.extend(topic_phrases)
     all_tags.extend(topic_tags)
 
+    status_payload = {
+        "privacyStatus": "public" if publish_immediately else "private",
+        "selfDeclaredMadeForKids": False,
+        "containsSyntheticMedia": bool(contains_synthetic_media)
+    }
+    if not publish_immediately:
+        status_payload["publishAt"] = (
+            publish_at.astimezone(ZoneInfo("UTC")).isoformat().replace("+00:00", "Z")
+        )
+    else:
+        print("BREAKING NEWS MODE: publishing immediately; normal release schedule bypassed.")
+
     body = {
         "snippet": {
             "title": title,
@@ -241,12 +253,7 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
             "categoryId": "25",
             "tags": list(dict.fromkeys(all_tags))[:18]
         },
-        "status": {
-            "privacyStatus": "private",
-            "publishAt": publish_at.astimezone(ZoneInfo("UTC")).isoformat().replace("+00:00", "Z"),
-            "selfDeclaredMadeForKids": False,
-            "containsSyntheticMedia": bool(contains_synthetic_media)
-        }
+        "status": status_payload
     }
 
     last_error = None
@@ -266,7 +273,7 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
             result = {
                 "video_id": video_id,
                 "url": f"https://www.youtube.com/shorts/{video_id}",
-                "publish_at_eastern": publish_at.isoformat()
+                "publish_at_eastern": "IMMEDIATE" if publish_immediately else publish_at.isoformat()
             }
             print("YOUTUBE SCHEDULED:", json.dumps(result))
             return result
