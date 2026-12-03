@@ -237,17 +237,18 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
     all_tags.extend(topic_phrases)
     all_tags.extend(topic_tags)
 
+    # Keep the existing private-then-scheduled publication model.
+    # Breaking items receive the earliest safe slot without changing visibility permissions.
     status_payload = {
-        "privacyStatus": "public" if publish_immediately else "private",
+        "privacyStatus": "private",
+        "publishAt": (
+            publish_at.astimezone(ZoneInfo("UTC")).isoformat().replace("+00:00", "Z")
+        ),
         "selfDeclaredMadeForKids": False,
         "containsSyntheticMedia": bool(contains_synthetic_media)
     }
-    if not publish_immediately:
-        status_payload["publishAt"] = (
-            publish_at.astimezone(ZoneInfo("UTC")).isoformat().replace("+00:00", "Z")
-        )
-    else:
-        print("BREAKING NEWS MODE: publishing immediately; normal release schedule bypassed.")
+    if publish_immediately:
+        print("BREAKING NEWS MODE: normal release slot bypassed; earliest scheduled slot selected.")
 
     body = {
         "snippet": {
