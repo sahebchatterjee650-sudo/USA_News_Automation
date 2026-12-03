@@ -2178,14 +2178,18 @@ Structure:
 1) Make the first spoken sentence a specific, fact-based hook of 5-9 words.
    State the development immediately; create curiosity without hype or a misleading tease.
 2) Explain what happened in clear, natural spoken English.
-3) Explain why it matters ONLY if the source gives enough information; otherwise say
+3) Make the US audience relevance clear when the source supports it: name the affected
+   US state, city, residents, workers, travellers, consumers or public service when
+   explicitly identified. For international stories, explain the verified US connection
+   only when the source states one. Never invent a US impact or force a US angle.
+4) Explain why it matters ONLY if the source gives enough information; otherwise say
    what is still unknown or what confirmed next step the source reports.
-4) After the core explanation (not in the opening hook), include ONE brief, natural
+5) After the core explanation (not in the opening hook), include ONE brief, natural
    channel-subscription invitation. Tie it to the value of future explainers, for example:
    "For clear updates that explain what this means for you, subscribe to Digital Orbit."
    Rephrase naturally when appropriate. Never repeat the CTA, interrupt a sensitive story,
    or make subscription sound required to get important information.
-5) End with a useful takeaway, not a generic engagement-bait question.
+6) End with a useful takeaway, not a generic engagement-bait question.
 
 Do not copy sentences from the source. Paraphrase naturally and add clear explanation
 without changing the facts. Avoid "breaking news" filler, "you won't believe", "what do
