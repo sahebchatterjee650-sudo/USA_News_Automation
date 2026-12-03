@@ -113,7 +113,7 @@ jobs:
           fi
 
           echo "MAX_STORIES=$STORY_LIMIT" >> "$GITHUB_ENV"
-          VOICE_OFFSET=$(( (BATCH - 1) * 4 ))
+          VOICE_OFFSET=$(( (BATCH - 1) * 5 ))
 
           echo "ET_PUBLISH_TIME=$PUBLISH_TIME" >> "$GITHUB_ENV"
           echo "VOICE_OFFSET=$VOICE_OFFSET" >> "$GITHUB_ENV"
