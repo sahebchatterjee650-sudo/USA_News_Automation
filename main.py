@@ -60,7 +60,7 @@ OUTPUT_FILE = Path("scripts.txt")
 BANNER_FILE = Path("digital_orbit_banner.png")
 LOGO_FILE = Path("digital_orbit_logo.png")
 
-MAX_STORIES = int(os.getenv("MAX_STORIES", "2"))
+MAX_STORIES = int(os.getenv("MAX_STORIES", "4"))
 MAX_ATTEMPTS = int(os.getenv("MAX_ATTEMPTS", "20"))
 
 WIDTH = 1080
@@ -406,6 +406,37 @@ def rank_stories_for_growth(entries):
               ", ".join(entry.get("_growth_reasons", [])) or "baseline",
               "|", (entry.get("title") or "")[:140])
     return [entry for _, _, entry in ranked]
+
+
+def is_breaking_candidate(entry):
+    """Conservative alert filter: only very recent, high-impact, source-checkable headlines."""
+    headline = (entry.get("title") or "").strip().lower()
+    published = entry.get("published_parsed") or entry.get("updated_parsed")
+    if not published:
+        return False, "missing publisher timestamp"
+    try:
+        age_hours = (time.time() - time.mktime(published)) / 3600
+    except Exception:
+        return False, "unreadable publisher timestamp"
+    if age_hours < -0.25 or age_hours > 3:
+        return False, f"outside 3-hour breaking window ({age_hours:.1f}h)"
+    urgent_terms = (
+        "breaking", "just announced", "emergency", "evacuation", "evacuate",
+        "warning", "watch issued", "hurricane", "tornado", "wildfire", "flood",
+        "earthquake", "supreme court", "president signs", "executive order",
+        "government shutdown", "federal reserve", "interest rate decision",
+        "jobs report", "unemployment report", "inflation report", "consumer price index",
+        "payroll report", "major ruling", "bill passes", "airport closure",
+        "airspace closure", "cdc warning", "fda warning", "public health alert",
+        "school closures", "mass recall", "recall announced", "layoffs announced",
+        "shooting", "attack", "explosion", "train derailment", "bridge collapse",
+    )
+    if not any(term in headline for term in urgent_terms):
+        return False, "no high-impact breaking-news trigger"
+    score = entry.get("_growth_score", 0)
+    if score < 48:
+        return False, f"editorial priority score below 48 ({score})"
+    return True, f"high-impact trigger; age {age_hours:.1f}h; score {score}"
 
 
 def save_growth_priority_report(entries):
@@ -1943,6 +1974,21 @@ def main():
     feed_entries = rank_stories_for_growth(feed_entries)
     save_growth_priority_report(feed_entries)
 
+    breaking_only = os.getenv("BREAKING_NEWS_ONLY", "false").lower() == "true"
+    breaking_mode = os.getenv("BREAKING_NEWS_MODE", "false").lower() == "true"
+    if breaking_only:
+        selected = []
+        for candidate in feed_entries:
+            eligible, reason = is_breaking_candidate(candidate)
+            print("BREAKING SCAN:", "ELIGIBLE" if eligible else "SKIP",
+                  "|", reason, "|", (candidate.get("title") or "")[:140])
+            if eligible:
+                selected.append(candidate)
+        feed_entries = selected[:1]
+        if not feed_entries:
+            print("BREAKING SCAN COMPLETE: no qualifying high-impact story; no video published.")
+            return
+
     if not feed_entries:
         raise RuntimeError("No RSS news received from any configured source.")
 
@@ -2168,7 +2214,8 @@ PUBLISHER MATERIAL:
                         index=video_count,
                         contains_synthetic_media=any(
                             VIDEO_DIR.glob(f"ai_visual_{next_index:02}_*.jpg")
-                        )
+                        ),
+                        publish_immediately=breaking_mode
                     )
                     print("YOUTUBE UPLOAD SUCCESS:", youtube_result)
                 except Exception as upload_error:
@@ -2202,77 +2249,77 @@ PUBLISHER MATERIAL:
                 str(error)[:500]
             )
 
-    # Add one separately rendered official US weather briefing after the regular news batch.
-    # Weather failures are isolated so a temporary NWS outage cannot cancel completed news.
-    try:
-        from weather_report import build_weather_briefing
-        weather = build_weather_briefing(VIDEO_DIR)
-        weather_headline = weather["headline"]
-        weather_script = weather["script"]
-        weather_summary = (
-            "Official National Weather Service weather observations, city forecasts, "
-            "and active alerts. " + " ".join(
-                f'{row["city"]}, {row["state"]}: '
-                f'{row["temperature"]["fahrenheit"]} degrees Fahrenheit; '
-                + " ".join(
-                    p.get("short_forecast", "")
-                    for p in row.get("forecast", [])[:2]
+    # Breaking scans publish only the urgent story; routine scans include weather segments.
+    if not breaking_only:
+            try:
+            from weather_report import build_weather_briefing
+            weather = build_weather_briefing(VIDEO_DIR)
+            weather_headline = weather["headline"]
+            weather_script = weather["script"]
+            weather_summary = (
+                "Official National Weather Service weather observations, city forecasts, "
+                "and active alerts. " + " ".join(
+                    f'{row["city"]}, {row["state"]}: '
+                    f'{row["temperature"]["fahrenheit"]} degrees Fahrenheit; '
+                    + " ".join(
+                        p.get("short_forecast", "")
+                        for p in row.get("forecast", [])[:2]
+                    )
+                    for row in weather.get("cities", [])
                 )
-                for row in weather.get("cities", [])
+                + " " + " ".join(
+                    f'{a["event"]} {a["severity"]} {a["area"]}.'
+                    for a in weather.get("alerts", [])[:15]
+                )
             )
-            + " " + " ".join(
-                f'{a["event"]} {a["severity"]} {a["area"]}.'
-                for a in weather.get("alerts", [])[:15]
-            )
-        )
-        print("WEATHER BRIEFING READY:", weather_headline)
-        print("WEATHER SCRIPT WORDS:", len(weather_script.split()))
-        print("WEATHER CITY DATA:", len(weather.get("cities", [])))
-        print("WEATHER ACTIVE ALERTS:", len(weather.get("alerts", [])))
+            print("WEATHER BRIEFING READY:", weather_headline)
+            print("WEATHER SCRIPT WORDS:", len(weather_script.split()))
+            print("WEATHER CITY DATA:", len(weather.get("cities", [])))
+            print("WEATHER ACTIVE ALERTS:", len(weather.get("alerts", [])))
 
-        if 40 <= len(weather_script.split()) <= 85:
-            weather_index = video_count + 1
-            weather_image = create_story_illustration(
-                weather_headline, weather_summary, 800 + weather_index
-            )
-            weather_success = make_video(
-                weather_headline, weather_script, weather_index,
-                weather_image, weather_summary
-            )
-            if weather_success:
-                from news_quality_gate import validate_rendered_assets
-                weather_video = VIDEO_DIR / f"news_{weather_index:02}.mp4"
-                weather_thumbnail = VIDEO_DIR / f"thumbnail_{weather_index:02}.jpg"
-                weather_captions = VIDEO_DIR / f"captions_{weather_index:02}.ass"
-                weather_ok, weather_reason = validate_rendered_assets(
-                    weather_video, weather_thumbnail, weather_captions
+            if 40 <= len(weather_script.split()) <= 85:
+                weather_index = video_count + 1
+                weather_image = create_story_illustration(
+                    weather_headline, weather_summary, 800 + weather_index
                 )
-                if not weather_ok:
-                    raise RuntimeError("Weather Short failed quality gate: " + weather_reason)
+                weather_success = make_video(
+                    weather_headline, weather_script, weather_index,
+                    weather_image, weather_summary
+                )
+                if weather_success:
+                    from news_quality_gate import validate_rendered_assets
+                    weather_video = VIDEO_DIR / f"news_{weather_index:02}.mp4"
+                    weather_thumbnail = VIDEO_DIR / f"thumbnail_{weather_index:02}.jpg"
+                    weather_captions = VIDEO_DIR / f"captions_{weather_index:02}.ass"
+                    weather_ok, weather_reason = validate_rendered_assets(
+                        weather_video, weather_thumbnail, weather_captions
+                    )
+                    if not weather_ok:
+                        raise RuntimeError("Weather Short failed quality gate: " + weather_reason)
 
-                from youtube_upload import upload_video
-                weather_upload = upload_video(
-                    video_path=weather_video,
-                    headline=weather_headline,
-                    source_url=weather["source"],
-                    index=video_count,
-                    contains_synthetic_media=False
-                )
-                print("WEATHER SHORT UPLOAD SUCCESS:", weather_upload)
-                video_count += 1
-                scripts.append(
-                    f"HEADLINE: {weather_headline}\n"
-                    f"SOURCE: {weather['source']}\n"
-                    f"VOICE: {get_voice(weather_index)}\n\n"
-                    f"{weather_script}"
-                )
-                save_scripts()
+                    from youtube_upload import upload_video
+                    weather_upload = upload_video(
+                        video_path=weather_video,
+                        headline=weather_headline,
+                        source_url=weather["source"],
+                        index=video_count,
+                        contains_synthetic_media=False
+                    )
+                    print("WEATHER SHORT UPLOAD SUCCESS:", weather_upload)
+                    video_count += 1
+                    scripts.append(
+                        f"HEADLINE: {weather_headline}\n"
+                        f"SOURCE: {weather['source']}\n"
+                        f"VOICE: {get_voice(weather_index)}\n\n"
+                        f"{weather_script}"
+                    )
+                    save_scripts()
+                else:
+                    print("WEATHER SHORT SKIPPED: rendered audio/video did not pass duration or render checks.")
             else:
-                print("WEATHER SHORT SKIPPED: rendered audio/video did not pass duration or render checks.")
-        else:
-            print("WEATHER SHORT SKIPPED: script length outside 40-85 words.")
-    except Exception as weather_error:
-        print("WEATHER BRIEFING FAILED (news batch remains valid):", str(weather_error)[:700])
+                print("WEATHER SHORT SKIPPED: script length outside 40-85 words.")
+        except Exception as weather_error:
+            print("WEATHER BRIEFING FAILED (news batch remains valid):", str(weather_error)[:700])
 
     save_scripts()
     create_daily_top3_assets(created_stories)
@@ -2286,7 +2333,7 @@ PUBLISHER MATERIAL:
     print("Scripts saved:", len(scripts))
     print("===================================")
 
-    if video_count == 0:
+    if video_count == 0 and not breaking_only:
 
         raise RuntimeError(
             "No videos were created. "
