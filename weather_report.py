@@ -250,27 +250,23 @@ def build_weather_briefing(output_dir="output_videos"):
         f'{coldest["state"]}, to {warmest["temperature"]["fahrenheit"]} degrees in '
         f'{warmest["city"]}, {warmest["state"]}.'
     )
-    script = (
+    base_script = (
         "Here is your United States weather briefing. "
-        + temp_line + spotlight_line + alert_line + forecast_line
+        + temp_line + alert_line
         + " These are selected city readings, not all fifty states. "
         + "Check your county alert before travelling. "
         + "For clear US news and weather updates, subscribe to Digital Orbit."
     )
+    script = base_script.replace(
+        "Check your county alert before travelling.",
+        "Forecasts can change quickly, so check your county alert before travelling."
+    ) + spotlight_line + forecast_line
     if len(script.split()) > 85:
-        script = (
-            "Here is your United States weather briefing. "
-            + temp_line + spotlight_line + alert_line
-            + " These are selected city readings, not all fifty states. "
-            + "Check your county alert before travelling. "
-            + "For clear US news and weather updates, subscribe to Digital Orbit."
-        )
+        script = base_script
+    if len(script.split()) < 68:
+        script = base_script + spotlight_line
     if len(script.split()) < 60:
-        script = script.replace(
-            "Check your county alert before travelling.",
-            "Forecasts can change quickly, so check your county alert before travelling."
-        )
-
+        script += " Local conditions can change quickly."
     headline = f"USA Weather Briefing — {now.strftime('%b %d %Y %H%M UTC')}"
     result = {
         "generated_at": now.isoformat(),
