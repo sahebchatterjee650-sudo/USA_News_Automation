@@ -1962,7 +1962,7 @@ def passes_us_audience_relevance_gate(headline, source_text):
         "south carolina", "south dakota", "tennessee", "utah", "vermont",
         "virginia", "west virginia", "wisconsin", "wyoming", "puerto rico"
     )
-    return any(re.search(r"\\b" + re.escape(marker) + r"\\b", text) for marker in markers)
+    return any(re.search(r"\b" + re.escape(marker) + r"\b", text) for marker in markers)
 
 
 def main():
