@@ -1934,6 +1934,33 @@ def passes_fast_clear_reliable_gate(entry, headline, link, summary):
     return True
 
 
+
+def passes_us_audience_relevance_gate(headline, source_text):
+    """Require a source-explicit US connection; publisher nationality alone is not enough."""
+    text = f" {headline or ''} {source_text or ''} ".lower()
+    text = re.sub(r"[^a-z0-9. ]+", " ", text)
+    markers = (
+        "united states", "u.s.", "u.s ", "usa", "american", "americans",
+        "washington", "white house", "congress", "senate", "supreme court",
+        "federal government", "federal reserve", "department of labor",
+        "social security", "medicare", "medicaid", "us citizens",
+        "us workers", "us consumers", "us military", "us border",
+        "us economy", "us market", "us airlines", "us airports",
+        "new york", "california", "texas", "florida", "alaska", "hawaii",
+        "alabama", "arizona", "arkansas", "colorado", "connecticut",
+        "delaware", "georgia", "idaho", "illinois", "indiana", "iowa",
+        "kansas", "kentucky", "louisiana", "maine", "maryland",
+        "massachusetts", "michigan", "minnesota", "mississippi",
+        "missouri", "montana", "nebraska", "nevada", "new hampshire",
+        "new jersey", "new mexico", "north carolina", "north dakota",
+        "ohio", "oklahoma", "oregon", "pennsylvania", "rhode island",
+        "south carolina", "south dakota", "tennessee", "utah", "vermont",
+        "virginia", "washington state", "west virginia", "wisconsin",
+        "wyoming", "district of columbia", "puerto rico"
+    )
+    return any(marker in text for marker in markers)
+
+
 def main():
 
     print("===================================")
@@ -2158,6 +2185,12 @@ def main():
                 break
         if near_match:
             print("DUPLICATE / NEAR-DUPLICATE SKIPPED:", headline, "| matched:", near_match)
+            continue
+
+        # US audience gate: do not fill a US news channel with unrelated foreign stories.
+        # A US publisher/feed by itself is not proof of US relevance.
+        if not passes_us_audience_relevance_gate(headline, summary):
+            print("US AUDIENCE RELEVANCE GATE: skipped story with no source-explicit US connection:", headline)
             continue
 
         # Permanent editorial policy: Fast, Clear and Reliable.
