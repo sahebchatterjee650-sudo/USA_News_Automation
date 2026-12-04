@@ -1941,7 +1941,12 @@ def passes_us_audience_relevance_gate(headline, source_text):
     This is a conservative keyword screen, not a semantic fact-check. Avoid
     treating a bare Washington mention or publisher location as US relevance.
     """
-    text = f" {headline or ''} {source_text or ''} ".lower()
+    headline_text = headline or ""
+    # The two-letter country abbreviation is a strong signal in a headline;
+    # do not add bare "us" to the full article text, where it is a common pronoun.
+    if re.search(r"\\bU\\.?S\\.?\\b", headline_text, re.IGNORECASE):
+        return True
+    text = f" {headline_text} {source_text or ''} ".lower()
     text = re.sub(r"[^a-z0-9]+", " ", text)
     markers = (
         "united states", "u s", "usa", "american", "americans",
