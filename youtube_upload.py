@@ -90,7 +90,30 @@ def get_recent_video_titles(max_pages=10):
     return titles
 
 def first_future_publish_time():
-    """Choose an adaptive release slot between 08:00 and 22:00 US Eastern."""
+    """Honor the workflow's explicit US Eastern batch release time.
+
+    If the configured release time has already passed or is too close, use
+    the same release time on the next day. Adaptive selection remains only
+    as a fallback for workflows that do not provide ET_PUBLISH_TIME.
+    """
+    configured_time = os.getenv("ET_PUBLISH_TIME", "").strip()
+    if configured_time:
+        try:
+            hour_text, minute_text = configured_time.split(":", 1)
+            hour, minute = int(hour_text), int(minute_text)
+            if not (0 <= hour <= 23 and 0 <= minute <= 59):
+                raise ValueError("time is outside 00:00-23:59")
+            now = datetime.now(ET)
+            selected = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            if selected < now + timedelta(minutes=10):
+                selected += timedelta(days=1)
+            print("CONFIGURED BATCH PUBLISH SLOT:", selected.isoformat())
+            return selected
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError(
+                f"ET_PUBLISH_TIME must be HH:MM in US Eastern time; received {configured_time!r}"
+            ) from exc
+
     from scheduling import choose_adaptive_slot
 
     youtube = get_youtube_service()
