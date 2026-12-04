@@ -167,19 +167,34 @@ async def main():
         encoding="utf-8",
     )
     audio = OUT / "anchor_voice.mp3"
-    await edge_tts.Communicate(script, VOICE, rate="-18%").save(str(audio))
+    from news_quality_gate import validate_shorts_duration
+
+    # TTS duration varies by voice/service response. Try progressively slower
+    # speech rates and measure the actual MP3; never assume a word count maps
+    # to a fixed duration.
+    duration = 0.0
+    duration_ok = False
+    for speech_rate in ("-18%", "-28%", "-35%"):
+        await edge_tts.Communicate(script, VOICE, rate=speech_rate).save(str(audio))
+        duration = float(subprocess.check_output([
+            "ffprobe", "-v", "error", "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1", str(audio)
+        ], text=True).strip())
+        duration_ok, duration_reason = validate_shorts_duration(duration)
+        print("TTS duration check:", speech_rate, round(duration, 2), duration_reason)
+        if duration_ok:
+            break
+
+    if not duration_ok:
+        raise RuntimeError(
+            f"Narration remains outside the 30-60 second Shorts limit after adaptive TTS: "
+            f"{duration_reason}; skipping."
+        )
+
     still = OUT / "studio_anchor.png"
     make_studio(story, still)
     video = OUT / "digital_orbit_tv_style_daily.mp4"
     srt = OUT / "captions.srt"
-    duration = float(subprocess.check_output([
-        "ffprobe", "-v", "error", "-show_entries", "format=duration",
-        "-of", "default=noprint_wrappers=1:nokey=1", str(audio)
-    ], text=True).strip())
-    from news_quality_gate import validate_shorts_duration
-    duration_ok, duration_reason = validate_shorts_duration(duration)
-    if not duration_ok:
-        raise RuntimeError(f"Narration duration {duration_reason}; skipping.")
     write_phrase_captions(script, duration, srt)
     subtitle_filter = "subtitles=filename=tv_anchor_output/captions.srt"
     subprocess.run([
