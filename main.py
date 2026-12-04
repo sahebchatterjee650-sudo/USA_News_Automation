@@ -189,10 +189,9 @@ def generate_script(keys, prompt):
     gemini_ready = bool(keys and genai is not None and types is not None)
 
     if gemini_ready:
+        # Re-check Gemini for every story, even if an earlier story hit quota.
+        # Quota failures are remembered only for logging, not used to skip future checks.
         for slot, key in enumerate(keys, 1):
-            if key in EXHAUSTED_KEYS:
-                continue
-
             # Hard network timeout: a stuck Gemini request must not consume
             # the entire 60-minute GitHub Actions job.
             client = genai.Client(
