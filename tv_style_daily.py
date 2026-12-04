@@ -96,29 +96,51 @@ def wrap(draw, text, f, width):
 
 
 def make_studio(story, path):
+    # Original illustrated newsroom presenter; deliberately not a real person's likeness.
     im = Image.new("RGB", (W, H), (5, 14, 34))
     d = ImageDraw.Draw(im)
+
+    # Broadcast header and layered studio background.
     d.rectangle((0, 0, W, 250), fill=(8, 27, 57))
     d.rectangle((0, 250, W, 1190), fill=(9, 38, 75))
+    d.ellipse((120, 340, 960, 1180), fill=(11, 48, 88))
     d.rectangle((35, 300, 1045, 1100), outline=(35, 166, 219), width=7)
     d.text((70, 70), "DIGITAL ORBIT", font=font(62, True), fill="white")
     d.text((72, 155), "USA NEWS  •  DAILY BRIEFING", font=font(28, True), fill=(80, 205, 245))
-    # Original illustrated studio presenter; not a real person or cloned likeness.
-    d.ellipse((405, 360, 675, 630), fill=(194, 146, 115), outline=(235, 235, 245), width=8)
-    d.polygon([(405, 500), (675, 500), (745, 1030), (335, 1030)], fill=(18, 35, 67))
-    d.polygon([(500, 625), (580, 625), (620, 900), (460, 900)], fill=(205, 35, 55))
+
+    # Presenter: hair, ears, face, neck, suit, shirt, tie and simple facial details.
+    d.ellipse((415, 425, 465, 525), fill=(170, 119, 94))
+    d.ellipse((615, 425, 665, 525), fill=(170, 119, 94))
+    d.rounded_rectangle((445, 385, 635, 625), radius=82, fill=(194, 146, 115),
+                        outline=(235, 235, 245), width=7)
+    d.pieslice((438, 365, 642, 545), 180, 360, fill=(35, 28, 30))
+    d.rectangle((445, 455, 635, 500), fill=(194, 146, 115))
+    d.ellipse((485, 485, 502, 502), fill=(28, 30, 38))
+    d.ellipse((578, 485, 595, 502), fill=(28, 30, 38))
+    d.line((540, 500, 528, 540, 548, 543), fill=(125, 76, 65), width=5)
+    d.arc((505, 535, 575, 585), 10, 165, fill=(95, 45, 48), width=5)
+    d.rectangle((505, 600, 575, 690), fill=(170, 119, 94))
+    d.polygon([(505, 650), (575, 650), (760, 1050), (320, 1050)], fill=(17, 28, 52))
+    d.polygon([(505, 650), (540, 700), (575, 650), (610, 1020), (470, 1020)], fill=(238, 239, 242))
+    d.polygon([(530, 700), (550, 700), (575, 930), (540, 975), (515, 930)], fill=(190, 28, 52))
+    d.line((540, 700, 540, 1020), fill=(105, 125, 150), width=4)
+    d.line((360, 1045, 720, 1045), fill=(35, 166, 219), width=5)
+
+    # Story strap and dedicated safe zones for headline, captions and footer.
     d.rectangle((0, 1120, W, 1240), fill=(174, 20, 43))
     d.text((55, 1155), "TOP STORY", font=font(42, True), fill="white")
-    d.rectangle((0, 1280, W, 1710), fill=(7, 23, 48))
-    d.text((55, 1325), "WHAT YOU NEED TO KNOW", font=font(30, True), fill=(75, 198, 238))
-    y = 1390
-    for line in wrap(d, story["title"], font(48, True), 960)[:5]:
-        d.text((55, y), line, font=font(48, True), fill="white")
-        y += 66
+    d.rectangle((0, 1280, W, 1780), fill=(7, 23, 48))
+    d.text((55, 1320), "WHAT YOU NEED TO KNOW", font=font(30, True), fill=(75, 198, 238))
+    y = 1380
+    for line in wrap(d, story["title"], font(43, True), 960)[:3]:
+        d.text((55, y), line, font=font(43, True), fill="white")
+        y += 58
+    # The lower part of this panel is intentionally kept clear for subtitles.
+    d.line((55, 1555, 1025, 1555), fill=(35, 82, 125), width=3)
     d.rectangle((0, 1810, W, H), fill=(174, 20, 43))
-    d.text((45, 1830), "FOLLOW DIGITAL ORBIT FOR CLEAR US NEWS", font=font(27, True), fill="white")
-    im.save(path, quality=94)
-
+    d.text((45, 1842), "FOLLOW DIGITAL ORBIT  •  CLEAR, SOURCE-BASED US NEWS",
+           font=font(25, True), fill="white")
+    im.save(path, quality=95)
 
 def make_script(story):
     # Use one short, attributed excerpt only; never narrate the full RSS description.
@@ -203,10 +225,10 @@ async def main():
     video = OUT / "digital_orbit_tv_style_daily.mp4"
     srt = OUT / "captions.srt"
     write_phrase_captions(script, duration, srt)
-    subtitle_filter = "subtitles=filename=tv_anchor_output/captions.srt"
+    subtitle_filter = "subtitles=filename=tv_anchor_output/captions.srt:force_style='FontName=DejaVu Sans,FontSize=22,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00101828,BackColour=&H99081730,BorderStyle=3,Outline=1,Shadow=0,Alignment=2,MarginL=90,MarginR=90,MarginV=245,WrapStyle=2'"
     subprocess.run([
         "ffmpeg", "-y", "-loop", "1", "-i", str(still), "-i", str(audio),
-        "-vf", f"scale=1080:1920,zoompan=z='min(zoom+0.00025,1.04)':d=1:s=1080x1920:fps=25,{subtitle_filter}",
+        "-vf", f"scale=1080:1920,zoompan=z='1.0+0.012*(1+sin(on/90))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=25,{subtitle_filter}",
         "-t", str(duration), "-r", "25", "-c:v", "libx264", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "128k", "-shortest", str(video)
     ], check=True)
