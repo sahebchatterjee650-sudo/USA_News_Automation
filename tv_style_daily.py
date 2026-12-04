@@ -167,7 +167,7 @@ async def main():
         encoding="utf-8",
     )
     audio = OUT / "anchor_voice.mp3"
-    await edge_tts.Communicate(script, VOICE, rate="-8%").save(str(audio))
+    await edge_tts.Communicate(script, VOICE, rate="-18%").save(str(audio))
     still = OUT / "studio_anchor.png"
     make_studio(story, still)
     video = OUT / "digital_orbit_tv_style_daily.mp4"
