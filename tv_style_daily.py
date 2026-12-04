@@ -128,12 +128,19 @@ def make_script(story):
     excerpt = " ".join(excerpt_words).rstrip(" ,;:")
     if len(excerpt_words) < 7:
         raise RuntimeError("Source excerpt is too short for a useful, attributed update; story skipped.")
-    return (
+    script = (
         f"Here is today's Digital Orbit news update. {story['title']}. "
         f"According to {story['publisher']}, \"{excerpt}.\" "
-        "This is a brief summary of the linked report. Check the source for the full story "
-        "and any later updates. For clear, reliable US news, subscribe to Digital Orbit."
+        "We will separate confirmed details from what remains unknown. "
+        "The linked report provides the full context and any later updates. "
+        "Follow Digital Orbit for clear, source-based US news."
     )
+    word_count = len(script.split())
+    if not 55 <= word_count <= 80:
+        raise RuntimeError(
+            f"Source does not support a safe 55-80 word narration ({word_count} words); story skipped."
+        )
+    return script
 
 
 def write_phrase_captions(script, duration, path):
