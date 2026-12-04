@@ -132,104 +132,126 @@ def error_code(error):
 # GEMINI SCRIPT GENERATION
 # =========================================================
 
-def generate_script(keys, prompt):
-
-    if not keys or genai is None or types is None:
-        print("Gemini disabled or unavailable; using RSS-only fallback.")
+def generate_groq_script(prompt):
+    """Use Groq's free-plan API only after Gemini is unavailable."""
+    api_key = os.getenv("GROQ_API_KEY", "").strip()
+    if not api_key:
+        print("Free API fallback unavailable: GROQ_API_KEY is not configured.")
         return ""
 
-    for slot, key in enumerate(keys, 1):
-
-        if key in EXHAUSTED_KEYS:
-            continue
-
-        # Hard network timeout: a stuck Gemini request must not consume
-        # the entire 60-minute GitHub Actions job.
-        client = genai.Client(
-            api_key=key,
-            http_options=types.HttpOptions(timeout=60000)
+    model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+    try:
+        response = requests.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": model,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are the editorial writer for Digital Orbit. "
+                            "Return only an original, factual 45-75 word spoken "
+                            "YouTube Shorts narration. Use only facts in the "
+                            "user-provided source material. Never invent facts. "
+                            "If the source is insufficient, return exactly SKIP_STORY."
+                        ),
+                    },
+                    {"role": "user", "content": prompt},
+                ],
+                "temperature": 0.4,
+                "max_tokens": 350,
+            },
+            timeout=60,
         )
+        response.raise_for_status()
+        payload = response.json()
+        script = (
+            payload.get("choices", [{}])[0]
+            .get("message", {})
+            .get("content", "")
+            .strip()
+        )
+        if script:
+            print("Script generated using free fallback API:", model)
+            return script
+        print("Groq returned an empty response.")
+    except Exception as error:
+        status = getattr(getattr(error, "response", None), "status_code", None)
+        print("Free API fallback failed:", status or type(error).__name__, str(error)[:250])
+    return ""
 
-        for attempt in range(2):
 
-            try:
+def generate_script(keys, prompt):
+    gemini_ready = bool(keys and genai is not None and types is not None)
 
-                active_model = MODEL
+    if gemini_ready:
+        for slot, key in enumerate(keys, 1):
+            if key in EXHAUSTED_KEYS:
+                continue
+
+            # Hard network timeout: a stuck Gemini request must not consume
+            # the entire 60-minute GitHub Actions job.
+            client = genai.Client(
+                api_key=key,
+                http_options=types.HttpOptions(timeout=60000)
+            )
+
+            for attempt in range(2):
                 try:
-                    response = client.models.generate_content(
-                        model=active_model,
-                        contents=prompt
-                    )
-                except Exception as primary_error:
-                    primary_code = error_code(primary_error)
-                    fallback_model = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.6-flash")
-                    if primary_code in (408, 500, 503, 504) and fallback_model and fallback_model != active_model:
-                        print("Primary Gemini model unavailable; trying fallback model:", fallback_model)
+                    active_model = MODEL
+                    try:
                         response = client.models.generate_content(
-                            model=fallback_model,
+                            model=active_model,
                             contents=prompt
                         )
-                        active_model = fallback_model
-                    else:
-                        raise
+                    except Exception as primary_error:
+                        primary_code = error_code(primary_error)
+                        fallback_model = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.6-flash")
+                        if primary_code in (408, 500, 503, 504) and fallback_model and fallback_model != active_model:
+                            print("Primary Gemini model unavailable; trying fallback model:", fallback_model)
+                            response = client.models.generate_content(
+                                model=fallback_model,
+                                contents=prompt
+                            )
+                            active_model = fallback_model
+                        else:
+                            raise
 
-                script = (response.text or "").strip()
+                    script = (response.text or "").strip()
+                    if script:
+                        print("Script generated using Gemini model and API key:", active_model, slot)
+                        return script
+                    print("Empty Gemini response.")
 
-                if script:
+                except Exception as error:
+                    code = error_code(error)
+                    print("Gemini error:", code, str(error)[:300])
 
-                    print(
-                        "Script generated using model and API key:",
-                        active_model, slot
-                    )
+                    if code == 429:
+                        EXHAUSTED_KEYS.add(key)
+                        print("Gemini quota exhausted. Trying next Gemini API key.")
+                        break
 
-                    return script
+                    if code in (408, 500, 503, 504):
+                        wait_time = 8 * (attempt + 1)
+                        print(
+                            "Temporary Gemini server error. Waiting:",
+                            wait_time, "seconds; retry", attempt + 1, "of 2."
+                        )
+                        time.sleep(wait_time)
+                        continue
 
-                print("Empty Gemini response.")
-
-            except Exception as error:
-
-                code = error_code(error)
-
-                print(
-                    "Gemini error:",
-                    code,
-                    str(error)[:300]
-                )
-
-                if code == 429:
-
-                    EXHAUSTED_KEYS.add(key)
-
-                    print(
-                        "Quota exhausted. Trying next API key."
-                    )
-
+                    # Permanent errors such as invalid model/key are not retried.
                     break
+    else:
+        print("Gemini unavailable or no Gemini key configured; checking free API fallback.")
 
-                if code in (408, 500, 503, 504):
-
-                    # Short bounded backoff. Each HTTP request itself has
-                    # a 30-second timeout configured above.
-                    wait_time = 8 * (attempt + 1)
-
-                    print(
-                        "Temporary server error. Waiting:",
-                        wait_time,
-                        "seconds; retry",
-                        attempt + 1,
-                        "of 2."
-                    )
-
-                    time.sleep(wait_time)
-                    continue
-
-                # Permanent errors such as 404 should not
-                # be retried repeatedly.
-                break
-
-    print("All available API keys failed.")
-
-    return ""
+    print("Gemini unavailable for this story. Switching to free API fallback.")
+    return generate_groq_script(prompt)
 
 
 def fetch_multi_source_news():
