@@ -154,7 +154,7 @@ def generate_groq_script(prompt):
                         "role": "system",
                         "content": (
                             "You are the editorial writer for Digital Orbit. "
-                            "Return only an original, factual 45-75 word spoken "
+                            "Return only an original, factual 55-80 word spoken "
                             "YouTube Shorts narration. Use only facts in the "
                             "user-provided source material. Never invent facts. "
                             "If the source is insufficient, return exactly SKIP_STORY."
@@ -2123,6 +2123,8 @@ def main():
 
     video_count = 0
     attempted = 0
+    selected_categories = {}
+    selected_headlines = []
 
     def save_scripts():
 
@@ -2185,7 +2187,7 @@ def main():
         from news_quality_gate import is_near_duplicate
 
         cross_feed_duplicate = next(
-            (old for old in seen_headlines if is_near_duplicate(normalized_headline, old)),
+            (old for old in seen_headlines if is_near_duplicate(normalized_headline, old, threshold=0.65)),
             None
         )
 
@@ -2210,11 +2212,28 @@ def main():
             old_tokens = set(old_title.split())
             overlap = len(candidate_tokens & old_tokens) / max(1, len(candidate_tokens | old_tokens))
             similarity = difflib.SequenceMatcher(None, normalized_headline, old_title).ratio()
-            if normalized_headline == old_title or similarity >= 0.84 or overlap >= 0.78:
+            if normalized_headline == old_title or similarity >= 0.76 or overlap >= 0.68:
                 near_match = old_title
                 break
         if near_match:
             print("DUPLICATE / NEAR-DUPLICATE SKIPPED:", headline, "| matched:", near_match)
+            continue
+
+        # Avoid multiple uploads about essentially the same event in one batch.
+        batch_match = next(
+            (old for old in selected_headlines
+             if is_near_duplicate(normalized_headline, old, threshold=0.65)),
+            None
+        )
+        if batch_match:
+            print("SAME-BATCH TOPIC REPEAT SKIPPED:", headline, "| matched:", batch_match)
+            continue
+
+        # Keep a balanced mix instead of filling a batch with one news category.
+        from news_quality_gate import classify_category
+        category = classify_category(headline)
+        if selected_categories.get(category, 0) >= 2:
+            print("CATEGORY DIVERSITY SKIPPED:", headline, "| category:", category)
             continue
 
         # US audience gate: do not fill a US news channel with unrelated foreign stories.
@@ -2233,7 +2252,7 @@ def main():
         # The free/limited Gemini route is optional; if unavailable, fail closed and skip.
         prompt = f"""
 You are the editorial writer for Digital Orbit, a concise US news explainer channel.
-Write an ORIGINAL spoken script for a 25-40 second YouTube Short (45-75 words).
+Write an ORIGINAL spoken script for a 30-45 second YouTube Short (55-80 words).
 Use ONLY facts explicitly supported by the source material below. Do not add outside
 facts, predictions, invented consequences, quotes, motives, or numbers.
 
@@ -2354,6 +2373,8 @@ PUBLISHER MATERIAL:
                     ) from upload_error
 
                 video_count += 1
+                selected_headlines.append(normalized_headline)
+                selected_categories[category] = selected_categories.get(category, 0) + 1
 
                 scripts.append(
                     f"HEADLINE: {headline}\n"
