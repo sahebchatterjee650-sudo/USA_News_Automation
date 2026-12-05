@@ -671,6 +671,8 @@ def load_local_image(path):
 IMAGE_ATTRIBUTIONS = []
 HF_AI_DISABLED = False
 HF_AI_ATTEMPTED = False
+HF_AI_REQUEST_COUNT = 0
+HF_AI_MAX_REQUESTS = int(os.getenv("HF_AI_MAX_REQUESTS", "12"))
 OPENVERSE_RATE_LIMITED = False
 COMMONS_RATE_LIMITED = False
 
@@ -871,14 +873,15 @@ def generate_free_ai_news_image(headline, scene_text, index, visual_no=0):
     Free quota is limited and shared; HF_TOKEN can improve authenticated
     access when the user adds a read/inference-enabled token as a GitHub Secret.
     """
-    global HF_AI_DISABLED, HF_AI_ATTEMPTED
-    # Public free ZeroGPU quota is shared. Limit each run to one attempt;
-    # all remaining stories use attractive local designed artwork.
-    if HF_AI_DISABLED or HF_AI_ATTEMPTED:
+    global HF_AI_DISABLED, HF_AI_ATTEMPTED, HF_AI_REQUEST_COUNT
+    # Public free ZeroGPU quota is shared. Cap attempts per run and fall back
+    # to openly licensed real photos/local editorial art when quota is unavailable.
+    if HF_AI_DISABLED or HF_AI_REQUEST_COUNT >= HF_AI_MAX_REQUESTS:
         return None
     if os.getenv("ENABLE_HF_IMAGE_GENERATION", "true").lower() not in ("1", "true", "yes"):
         return None
     HF_AI_ATTEMPTED = True
+    HF_AI_REQUEST_COUNT += 1
     scene = re.sub(r"\s+", " ", f"{headline}. {scene_text}").strip()
     prompt = (
         "Photorealistic editorial news photography for a professional US news "
@@ -1721,12 +1724,23 @@ def get_story_visuals(headline, summary, script, index, fallback_image=None):
     for visual_no, segment in enumerate(segments, 1):
         image_path = None
 
-        # Prefer a relevant, openly licensed real-world image for each scene.
-        # Provider functions enforce license filters and attribution.
+        # Each story gets up to five distinct, scene-specific photorealistic AI
+        # visuals. These are illustrative, never authentic event footage.
+        # If the free shared quota is unavailable, use licensed real photographs.
         try:
-            image_path = download_visual_for_segment(
-                headline, segment, index, visual_no
+            image_path = generate_free_ai_news_image(
+                headline, segment, index, visual_no=visual_no
             )
+        except Exception as error:
+            print("Scene AI image generation failed:", str(error)[:160])
+
+        # Prefer a relevant, openly licensed real-world image for any scene
+        # where the free AI image generator could not provide a usable result.
+        try:
+            if not image_path:
+                image_path = download_visual_for_segment(
+                    headline, segment, index, visual_no
+                )
         except Exception as error:
             print("Openverse scene lookup failed:", str(error)[:160])
 
