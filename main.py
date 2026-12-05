@@ -2287,13 +2287,26 @@ def main():
     try:
         published_titles = get_recent_video_titles()
     except Exception as duplicate_check_error:
-        raise RuntimeError(
-            "Could not check recent YouTube uploads. Re-authorize the app with "
-            "youtube.readonly and youtube.upload scopes before running automation."
-        ) from duplicate_check_error
+        message = str(duplicate_check_error).lower()
+        quota_limited = any(term in message for term in (
+            "quotaexceeded", "quota exceeded", "daily limit", "rate limit",
+            "ratelimitexceeded", "userratelimitexceeded", "429"
+        ))
+        if quota_limited:
+            print(
+                "YOUTUBE READ QUOTA EXHAUSTED: continuing production without "
+                "channel-history duplicate lookup. RSS and in-run duplicate checks remain active."
+            )
+            published_titles = set()
+        else:
+            raise RuntimeError(
+                "YouTube channel lookup failed for a non-quota reason. "
+                "Check OAuth token and permissions."
+            ) from duplicate_check_error
 
     video_count = 0
     attempted = 0
+    pending_uploads = []
     selected_categories = {}
     selected_headlines = []
 
@@ -2561,15 +2574,22 @@ PUBLISHER MATERIAL:
                     print("YOUTUBE UPLOAD SUCCESS:", youtube_result)
                 except Exception as upload_error:
                     print(
-                        "YOUTUBE UPLOAD FAILED:",
+                        "YOUTUBE UPLOAD DEFERRED:",
                         headline,
                         str(upload_error)[:700]
                     )
-                    # Do not silently continue after a failed upload.
-                    # Stop the workflow so the failure is visible in Actions.
-                    raise SystemExit(
-                        "YouTube upload failed; stopping this batch."
-                    ) from upload_error
+                    # Preserve the validated MP4 and retry metadata as an artifact.
+                    # A YouTube quota limit must not stop news collection/rendering.
+                    pending_uploads.append({
+                        "video_file": str((VIDEO_DIR / f"news_{next_index:02}.mp4").as_posix()),
+                        "headline": video_title,
+                        "source_url": link,
+                        "contains_synthetic_media": any(
+                            VIDEO_DIR.glob(f"ai_visual_{next_index:02}_*.jpg")
+                        ),
+                        "reason": str(upload_error)[:500],
+                        "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                    })
 
                 video_count += 1
                 selected_headlines.append(normalized_headline)
@@ -2665,6 +2685,17 @@ PUBLISHER MATERIAL:
             print("WEATHER BRIEFING FAILED (news batch remains valid):", str(weather_error)[:700])
 
     save_scripts()
+    if pending_uploads:
+        pending_path = VIDEO_DIR / "upload_pending.json"
+        pending_path.write_text(
+            json.dumps(pending_uploads, ensure_ascii=False, indent=2),
+            encoding="utf-8"
+        )
+        print(
+            "UPLOADS SAVED FOR RETRY:",
+            len(pending_uploads),
+            "| manifest:", pending_path
+        )
     create_daily_top3_assets(created_stories)
     save_image_attributions()
 
