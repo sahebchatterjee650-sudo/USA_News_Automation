@@ -1717,7 +1717,10 @@ def download_commons_visual_for_segment(headline, segment, index, visual_no):
 def get_story_visuals(headline, summary, script, index, fallback_image=None):
     """Build a hybrid scene sequence: licensed real photos first, then local art."""
     visuals = []
-    if fallback_image and Path(fallback_image).exists():
+    # Only accept photorealistic AI outputs or openly licensed real photographs.
+    # Designed category cards are deliberately excluded from this newsroom cut.
+    if (fallback_image and Path(fallback_image).exists()
+            and Path(fallback_image).name.startswith("ai_visual_")):
         visuals.append(Path(fallback_image))
 
     segments = split_script_for_visuals(script, 5)
@@ -1752,16 +1755,9 @@ def get_story_visuals(headline, summary, script, index, fallback_image=None):
             except Exception as error:
                 print("Wikimedia scene lookup failed:", str(error)[:160])
 
-        # A designed illustration keeps the scene sequence complete when
-        # public image providers are unavailable, rate-limited, or irrelevant.
-        if not image_path:
-            try:
-                image_path = create_story_illustration(
-                    headline, segment, index * 10 + visual_no
-                )
-            except Exception as error:
-                print("Local scene artwork failed:", str(error)[:180])
-
+        # Do not substitute generic designed cards for documentary-style footage.
+        # If all permitted photo sources fail, this story will fail QC rather than
+        # pretending an illustration is a real news photograph.
         if image_path and Path(image_path).exists():
             visuals.append(Path(image_path))
 
@@ -1777,27 +1773,16 @@ def get_story_visuals(headline, summary, script, index, fallback_image=None):
             hashes.add(digest)
             unique.append(path)
 
-    # Guarantee at least four visually distinct scenes even when image providers
-    # return one repeated stock image or fall back to the same category artwork.
-    if len(unique) < 5:
-        for scene_no in range(1, 6):
-            if len(unique) >= 5:
-                break
-            try:
-                scene_path = create_story_illustration(
-                    headline, f"{summary} {scene_no}", index * 10 + scene_no
-                )
-                digest = hashlib.md5(Path(scene_path).read_bytes()).hexdigest()
-                if digest not in hashes:
-                    hashes.add(digest)
-                    unique.append(Path(scene_path))
-            except Exception as error:
-                print("Distinct scene fallback failed:", str(error)[:160])
-
-    print("Hybrid visual scenes prepared:", len(unique))
+    print("Photorealistic/licensed scene photos prepared:", len(unique))
     print("Licensed photo attributions collected:", len(IMAGE_ATTRIBUTIONS))
-    return unique or ([] if not fallback_image else [Path(fallback_image)])
-
+    if len(unique) < 5:
+        print(
+            "STORY VISUAL QC FAILED: only",
+            len(unique),
+            "of 5 required realistic/licensed scene photos were available; skipping story."
+        )
+        return []
+    return unique
 
 def create_story_slideshow(headline, index, visuals, duration):
     slide_paths = []
