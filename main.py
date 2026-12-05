@@ -2161,7 +2161,10 @@ def main():
     youtube_trend_videos = fetch_youtube_news_trends()
     youtube_format_insights = build_youtube_format_insights(youtube_trend_videos)
     save_youtube_trend_report(youtube_trend_videos, youtube_format_insights)
-    feed_entries = rank_stories_by_trend_interest(feed_entries, trend_topics)
+    # YouTube titles are discovery signals only; they never become factual evidence.
+    youtube_topic_signals = [item.get("title", "") for item in youtube_trend_videos[:20] if item.get("title")]
+    combined_trend_signals = trend_topics + youtube_topic_signals
+    feed_entries = rank_stories_by_trend_interest(feed_entries, combined_trend_signals)
     # Rank editorial opportunities using trend overlap, freshness and public impact.
     # This is a prioritization heuristic, not a prediction or guarantee of virality.
     feed_entries = rank_stories_for_growth(feed_entries)
