@@ -472,6 +472,33 @@ def rank_stories_by_trend_interest(entries, trending_topics):
                   "| relevance:", round(score, 3))
     return [item for _, _, item in ranked]
 
+
+def optimize_shorts_title(headline, category="TOP NEWS"):
+    """Create a concise, factual Shorts title from the publisher headline."""
+    title = re.sub(r"\\s+", " ", html.unescape(headline or "")).strip()
+    # Remove recurring batch labels and timestamp prefixes that bury the news.
+    title = re.sub(
+        r"^(?:USA|US)\\s+(?:weather\\s+)?(?:news\\s+)?briefing\\s*[—–:-]\\s*",
+        "", title, flags=re.IGNORECASE
+    )
+    title = re.sub(
+        r"^(?:breaking\\s+)?(?:US\\s+)?news\\s+(?:update|briefing)\\s*[—–:-]\\s*",
+        "", title, flags=re.IGNORECASE
+    )
+    title = re.sub(
+        r"^\\b(?:Dec(?:ember)?|Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?)\\s+\\d{1,2}(?:,?\\s+20\\d{2})?\\s*[—–:|,-]*\\s*",
+        "", title, flags=re.IGNORECASE
+    )
+    title = re.sub(r"\\s*[|—–:]\\s*(?:Dec(?:ember)?|Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|202[5-9]).*$", "", title, flags=re.IGNORECASE)
+    title = re.sub(r"\\s+", " ", title).strip(" -—–:|")
+    # Never invent a stronger claim; retain the source's factual wording.
+    if not title:
+        title = (headline or "US News Update").strip()
+    if len(title) > 95:
+        shortened = title[:92].rsplit(" ", 1)[0].rstrip(" -—–:|")
+        title = (shortened or title[:92]) + "…"
+    return title
+
 def score_viral_opportunity(entry):
     """
     Editorial prioritization score (0-100), NOT a prediction of virality.
@@ -522,13 +549,19 @@ def score_viral_opportunity(entry):
     # a cautious editorial test, not a claim that category alone causes views.
     from news_quality_gate import classify_category
     category = classify_category(headline)
+    # Experimental 7-day editorial mix based on the supplied Studio review:
+    # 30% geopolitics, 25% US politics, 20% economy/jobs, 15% tech/AI,
+    # 10% major weather/public safety. These are ranking nudges, not hard quotas.
     experiment_bonus = {
-        "US POLITICS": 6,
-        "IMMIGRATION & POLICY": 5,
-        "WORLD NEWS": 5,
-        "PUBLIC SAFETY": 3,
-        "HUMAN INTEREST": 1,
-        "WEATHER & CLIMATE": -3,
+        "WORLD NEWS": 8,
+        "US POLITICS": 7,
+        "IMMIGRATION & POLICY": 6,
+        "BUSINESS & ECONOMY": 5,
+        "TECH & AI": 4,
+        "PUBLIC SAFETY": 2,
+        "TRAVEL & TRANSPORT": 1,
+        "WEATHER & CLIMATE": -5,
+        "HUMAN INTEREST": -2,
     }.get(category, 0)
     if experiment_bonus:
         score += experiment_bonus
@@ -2398,6 +2431,15 @@ Use the following current public YouTube US-news packaging observations as FORMA
 Do not copy titles, scripts, footage, thumbnails, or creator identity. Do not present view counts
 as proof a topic will go viral. Facts must come only from the publisher material below.
 Write an ORIGINAL spoken script for a 30-45 second YouTube Short (55-80 words).
+Channel editorial mix experiment (7 days; ranking preference, never a hard quota):
+- 30% geopolitics/international conflict
+- 25% US politics/government
+- 20% US economy/jobs
+- 15% AI/technology
+- 10% major weather/public safety
+Only use a category when a genuinely important, recent and source-supported story exists.
+Do not manufacture stories to fill a percentage. Routine weather briefings are low priority;
+major warnings with direct public impact remain eligible.
 Use ONLY facts explicitly supported by the source material below. Do not add outside
 facts, predictions, invented consequences, quotes, motives, or numbers.
 
@@ -2454,6 +2496,10 @@ PUBLISHER MATERIAL:
             continue
         print("ORIGINAL EXPLAINER GATE PASSED:", headline, "|", originality_reason)
 
+        # Clean generic batch labels/dates from the YouTube title without adding claims.
+        video_title = optimize_shorts_title(headline, category)
+        print("OPTIMIZED YOUTUBE TITLE:", video_title)
+
         # Generate visuals only for stories that passed factual/script checks.
         next_index = video_count + 1
         news_image = get_news_image(headline, summary, next_index)
@@ -2504,7 +2550,7 @@ PUBLISHER MATERIAL:
                     from youtube_upload import upload_video
                     youtube_result = upload_video(
                         video_path=VIDEO_DIR / f"news_{next_index:02}.mp4",
-                        headline=headline,
+                        headline=video_title,
                         source_url=link,
                         index=video_count,
                         contains_synthetic_media=any(
