@@ -1849,10 +1849,8 @@ def download_commons_visual_for_segment(headline, segment, index, visual_no):
 
 
 def get_story_visuals(headline, summary, script, index, fallback_image=None):
-    """Build a hybrid scene sequence: licensed real photos first, then local art."""
+    """Build a quality-first hybrid sequence; never mislabel artwork as event footage."""
     visuals = []
-    # Only accept photorealistic AI outputs or openly licensed real photographs.
-    # Designed category cards are deliberately excluded from this newsroom cut.
     if (fallback_image and Path(fallback_image).exists()
             and Path(fallback_image).name.startswith("ai_visual_")):
         visuals.append(Path(fallback_image))
@@ -1860,10 +1858,6 @@ def get_story_visuals(headline, summary, script, index, fallback_image=None):
     segments = split_script_for_visuals(script, 5)
     for visual_no, segment in enumerate(segments, 1):
         image_path = None
-
-        # Each story gets up to five distinct, scene-specific photorealistic AI
-        # visuals. These are illustrative, never authentic event footage.
-        # If the free shared quota is unavailable, use licensed real photographs.
         try:
             image_path = generate_free_ai_news_image(
                 headline, segment, index, visual_no=visual_no
@@ -1871,15 +1865,13 @@ def get_story_visuals(headline, summary, script, index, fallback_image=None):
         except Exception as error:
             print("Scene AI image generation failed:", str(error)[:160])
 
-        # Prefer a relevant, openly licensed real-world image for any scene
-        # where the free AI image generator could not provide a usable result.
-        try:
-            if not image_path:
+        if not image_path:
+            try:
                 image_path = download_visual_for_segment(
                     headline, segment, index, visual_no
                 )
-        except Exception as error:
-            print("Openverse scene lookup failed:", str(error)[:160])
+            except Exception as error:
+                print("Openverse scene lookup failed:", str(error)[:160])
 
         if not image_path:
             try:
@@ -1889,9 +1881,6 @@ def get_story_visuals(headline, summary, script, index, fallback_image=None):
             except Exception as error:
                 print("Wikimedia scene lookup failed:", str(error)[:160])
 
-        # Do not substitute generic designed cards for documentary-style footage.
-        # If all permitted photo sources fail, this story will fail QC rather than
-        # pretending an illustration is a real news photograph.
         if image_path and Path(image_path).exists():
             visuals.append(Path(image_path))
 
@@ -1907,15 +1896,24 @@ def get_story_visuals(headline, summary, script, index, fallback_image=None):
             hashes.add(digest)
             unique.append(path)
 
-    print("Photorealistic/licensed scene photos prepared:", len(unique))
+    print("Distinct photorealistic/licensed scene visuals prepared:", len(unique))
     print("Licensed photo attributions collected:", len(IMAGE_ATTRIBUTIONS))
-    if len(unique) < 5:
+    # A single still is too weak for a news explainer. Two distinct images allow
+    # a genuine visual change while avoiding the old brittle five-image failure.
+    minimum_visuals = 2
+    if len(unique) < minimum_visuals:
         print(
-            "STORY VISUAL QC FAILED: only",
-            len(unique),
-            "of 5 required realistic/licensed scene photos were available; skipping story."
+            "STORY VISUAL QC FAILED: only", len(unique),
+            "distinct visuals available; at least", minimum_visuals,
+            "are required. Story skipped rather than padding with duplicates or generic art."
         )
         return []
+    if len(unique) < 5:
+        print(
+            "VISUAL FALLBACK ACCEPTED:", len(unique),
+            "distinct visuals. Using a shorter, slower-paced slideshow; "
+            "no duplicate frames or fabricated documentary footage."
+        )
     return unique
 
 def create_story_slideshow(headline, index, visuals, duration):
