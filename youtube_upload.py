@@ -199,7 +199,9 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
         raise RuntimeError(f"Video file is missing or too small: {path}")
 
     if publish_immediately:
-        publish_at = datetime.now(ET) + timedelta(minutes=1)
+        # Keep uploads private until a safe future publishAt time; space two
+        # stories from the same hourly batch by 15 minutes.
+        publish_at = datetime.now(ET) + timedelta(minutes=10 + (15 * int(index)))
     else:
         if _first_publish_time is None:
             _first_publish_time = first_future_publish_time()
