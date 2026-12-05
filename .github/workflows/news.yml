@@ -170,6 +170,7 @@ jobs:
           name: digital-orbit-content-pack
           path: |
             output_videos/news_*.mp4
+            output_videos/upload_pending.json
             output_videos/thumbnail_*.jpg
             output_videos/community_quiz_*.jpg
             output_videos/community_quiz_*.txt
