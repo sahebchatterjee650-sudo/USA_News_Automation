@@ -310,6 +310,140 @@ def fetch_google_trends_us():
         return []
 
 
+
+def fetch_youtube_news_trends():
+    """Observe public US-news YouTube search results; metadata only, no video downloads."""
+    try:
+        import yt_dlp
+    except Exception as error:
+        print("YouTube trend monitor unavailable (yt-dlp missing):", str(error)[:160])
+        return []
+
+    searches = (
+        "US news",
+        "breaking news USA",
+        "US politics news",
+    )
+    options = {
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+        "extract_flat": True,
+        "ignoreerrors": True,
+        "socket_timeout": 15,
+        "playlistend": 15,
+    }
+    collected = []
+    seen = set()
+    today = time.strftime("%Y%m%d", time.gmtime())
+    for query in searches:
+        try:
+            with yt_dlp.YoutubeDL(options) as ydl:
+                result = ydl.extract_info("ytsearch15:" + query, download=False)
+            for item in (result or {}).get("entries") or []:
+                if not item:
+                    continue
+                video_id = item.get("id")
+                title = re.sub(r"\\s+", " ", (item.get("title") or "")).strip()
+                if not video_id or not title or video_id in seen:
+                    continue
+                seen.add(video_id)
+                upload_date = str(item.get("upload_date") or "")
+                age_days = None
+                if len(upload_date) == 8 and upload_date.isdigit():
+                    try:
+                        age_days = max(0, (time.time() - time.mktime(time.strptime(upload_date, "%Y%m%d"))) / 86400)
+                    except Exception:
+                        pass
+                views = int(item.get("view_count") or 0)
+                duration = int(item.get("duration") or 0)
+                if age_days is not None and age_days > 7:
+                    continue
+                if duration and duration > 180:
+                    continue
+                velocity = round(views / max(1.0, age_days or 1.0), 1)
+                collected.append({
+                    "id": video_id,
+                    "title": title,
+                    "channel": item.get("channel") or item.get("uploader") or "",
+                    "views": views,
+                    "upload_date": upload_date,
+                    "age_days": round(age_days, 2) if age_days is not None else None,
+                    "duration_seconds": duration,
+                    "views_per_day_estimate": velocity,
+                    "url": item.get("webpage_url") or ("https://www.youtube.com/watch?v=" + video_id),
+                    "discovery_query": query,
+                })
+        except Exception as error:
+            print("YouTube search unavailable for", query, ":", str(error)[:180])
+
+    collected.sort(key=lambda item: item["views_per_day_estimate"], reverse=True)
+    print("YouTube public US-news trend samples:", len(collected))
+    for item in collected[:8]:
+        print("YOUTUBE TREND SIGNAL:", item["views_per_day_estimate"], "views/day |",
+              item["duration_seconds"], "sec |", item["title"][:120])
+    return collected[:30]
+
+
+def build_youtube_format_insights(videos):
+    """Summarize observable packaging patterns; never copy a creator's script."""
+    if not videos:
+        return {
+            "sample_count": 0,
+            "top_terms": [],
+            "duration_median": 45,
+            "format_guidance": [
+                "Use a factual 1-2 second opening hook.",
+                "Explain one clear development with fast, relevant visual changes.",
+                "Use readable captions and a clear final takeaway."
+            ],
+        }
+
+    from collections import Counter
+    stop = {
+        "the", "a", "an", "and", "or", "to", "of", "in", "on", "for",
+        "with", "is", "are", "as", "what", "why", "how", "this", "that",
+        "us", "usa", "news", "live", "video", "shorts", "today", "latest"
+    }
+    words = Counter()
+    durations = []
+    for video in videos:
+        for word in re.findall(r"[A-Za-z]{3,}", video.get("title", "").lower()):
+            if word not in stop:
+                words[word] += 1
+        duration = video.get("duration_seconds") or 0
+        if 15 <= duration <= 90:
+            durations.append(duration)
+
+    median_duration = sorted(durations)[len(durations)//2] if durations else 45
+    top_terms = [word for word, count in words.most_common(12) if count >= 2]
+    guidance = [
+        "Open with the specific verified development in the first 1-2 seconds; no misleading tease.",
+        "Keep one main story question, then explain confirmed facts in short visual beats.",
+        "Change relevant footage or graphic framing every 2-4 seconds where the story supports it.",
+        "Use large high-contrast captions, a concise headline, and a useful closing takeaway.",
+        "Treat observed title and duration patterns as packaging signals, not proof of virality."
+    ]
+    return {
+        "sample_count": len(videos),
+        "top_terms": top_terms,
+        "duration_median": median_duration,
+        "format_guidance": guidance,
+    }
+
+
+def save_youtube_trend_report(videos, insights):
+    report = VIDEO_DIR / "youtube_viral_news_monitor.json"
+    payload = {
+        "generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "method": "Public YouTube search metadata via yt-dlp; no video content downloaded",
+        "caveat": "Search ranking and views are not a representative sample or a guarantee of virality.",
+        "insights": insights,
+        "sample_videos": videos,
+    }
+    report.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    print("YOUTUBE VIRAL NEWS FORMAT REPORT SAVED:", report)
+
 def rank_stories_by_trend_interest(entries, trending_topics):
     """Rank by meaningful topic overlap; unrelated trends never receive credit."""
     from news_quality_gate import trend_relevance
@@ -2024,6 +2158,9 @@ def main():
 
     feed_entries = fetch_multi_source_news()
     trend_topics = fetch_google_trends_us()
+    youtube_trend_videos = fetch_youtube_news_trends()
+    youtube_format_insights = build_youtube_format_insights(youtube_trend_videos)
+    save_youtube_trend_report(youtube_trend_videos, youtube_format_insights)
     feed_entries = rank_stories_by_trend_interest(feed_entries, trend_topics)
     # Rank editorial opportunities using trend overlap, freshness and public impact.
     # This is a prioritization heuristic, not a prediction or guarantee of virality.
@@ -2251,6 +2388,13 @@ def main():
         # The free/limited Gemini route is optional; if unavailable, fail closed and skip.
         prompt = f"""
 You are the editorial writer for Digital Orbit, a concise US news explainer channel.
+Use the following current public YouTube US-news packaging observations as FORMAT guidance only:
+- Sampled public videos: {youtube_format_insights.get("sample_count", 0)}
+- Common topic terms: {", ".join(youtube_format_insights.get("top_terms", [])) or "not enough repeat signals"}
+- Typical sampled short duration median: {youtube_format_insights.get("duration_median", 45)} seconds
+- Guidance: {"; ".join(youtube_format_insights.get("format_guidance", []))}
+Do not copy titles, scripts, footage, thumbnails, or creator identity. Do not present view counts
+as proof a topic will go viral. Facts must come only from the publisher material below.
 Write an ORIGINAL spoken script for a 30-45 second YouTube Short (55-80 words).
 Use ONLY facts explicitly supported by the source material below. Do not add outside
 facts, predictions, invented consequences, quotes, motives, or numbers.
