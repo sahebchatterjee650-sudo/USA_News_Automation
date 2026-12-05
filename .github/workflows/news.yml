@@ -154,6 +154,8 @@ jobs:
           MAX_STORIES: ${{ env.MAX_STORIES }}
           MAX_ATTEMPTS: ${{ env.MAX_ATTEMPTS }}
           BREAKING_NEWS_MODE: ${{ env.BREAKING_NEWS_MODE }}
+          HOURLY_NEWS_MODE: "true"
+          HF_AI_MAX_REQUESTS: "12"
           ENABLE_HF_IMAGE_GENERATION: "true"
           PYTHONUNBUFFERED: "1"
 
