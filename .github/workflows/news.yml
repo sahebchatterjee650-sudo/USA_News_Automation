@@ -57,7 +57,7 @@ jobs:
             echo "Manual test run detected."
           fi
 
-          if [ "$ET_HOUR" -lt 9 ] || [ "$ET_HOUR" -gt 21 ]; then
+          if [ -n "$SCHEDULE_TIME" ] && { [ "$ET_HOUR" -lt 9 ] || [ "$ET_HOUR" -gt 21 ]; }; then
             RUN=false
           fi
 
