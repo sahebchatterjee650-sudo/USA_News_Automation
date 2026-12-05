@@ -2408,7 +2408,7 @@ PUBLISHER MATERIAL:
             )
 
     # Breaking scans publish only the urgent story; routine scans include weather segments.
-    if not breaking_only:
+    if not breaking_only and os.getenv("HOURLY_NEWS_MODE", "false").lower() != "true":
         try:
             from weather_report import build_weather_briefing
             weather = build_weather_briefing(VIDEO_DIR)
