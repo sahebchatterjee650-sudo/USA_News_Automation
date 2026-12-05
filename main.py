@@ -1565,7 +1565,9 @@ async def create_voice(script, path, voice):
         try:
             if path.exists():
                 path.unlink()
-            communicator = edge_tts.Communicate(script, voice, rate="-12%")
+            # Slightly slower narration gives 55-80 word explainers enough
+            # runtime to meet the 30-second Shorts minimum without padding facts.
+            communicator = edge_tts.Communicate(script, voice, rate="-25%")
             await asyncio.wait_for(communicator.save(str(path)), timeout=120)
             if path.exists() and path.stat().st_size > 5000:
                 return
@@ -1885,9 +1887,14 @@ def download_commons_visual_for_segment(headline, segment, index, visual_no):
 def get_story_visuals(headline, summary, script, index, fallback_image=None):
     """Build a quality-first hybrid sequence; never mislabel artwork as event footage."""
     visuals = []
-    if (fallback_image and Path(fallback_image).exists()
-            and Path(fallback_image).name.startswith("ai_visual_")):
+    # Always use the already-created story-specific fallback image. It may be
+    # a photorealistic AI image OR a clearly designed editorial illustration.
+    # The old code silently discarded the local illustration, leaving zero
+    # usable visuals whenever all external image providers were unavailable.
+    if fallback_image and Path(fallback_image).exists():
         visuals.append(Path(fallback_image))
+        if Path(fallback_image).name.startswith("story_illustration_"):
+            print("Using clearly designed editorial illustration as visual fallback.")
 
     segments = split_script_for_visuals(script, 5)
     for visual_no, segment in enumerate(segments, 1):
@@ -1932,14 +1939,16 @@ def get_story_visuals(headline, summary, script, index, fallback_image=None):
 
     print("Distinct photorealistic/licensed scene visuals prepared:", len(unique))
     print("Licensed photo attributions collected:", len(IMAGE_ATTRIBUTIONS))
-    # A single still is too weak for a news explainer. Two distinct images allow
-    # a genuine visual change while avoiding the old brittle five-image failure.
-    minimum_visuals = 2
+    # One story-specific image is an acceptable last-resort fallback.
+    # FFmpeg applies a slow zoom/pan, captions and broadcast graphics, so a
+    # provider outage no longer discards an otherwise validated news Short.
+    # Never duplicate a still or claim editorial artwork is real event footage.
+    minimum_visuals = 1
     if len(unique) < minimum_visuals:
         print(
             "STORY VISUAL QC FAILED: only", len(unique),
-            "distinct visuals available; at least", minimum_visuals,
-            "are required. Story skipped rather than padding with duplicates or generic art."
+            "usable story-specific visuals available; at least", minimum_visuals,
+            "is required. Story skipped rather than padding with duplicates."
         )
         return []
     if len(unique) < 5:
