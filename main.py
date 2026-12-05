@@ -517,21 +517,22 @@ def score_viral_opportunity(entry):
         score += min(20, 8 + (len(matched_impact) - 1) * 4)
         reasons.append("public impact")
 
-    # Seven-day watch-time experiment: small, capped editorial boosts only.
-    # The supplied Studio screenshot reports absolute watch hours, not
-    # per-view retention, so these weights test a balanced mix; they do not
-    # claim that any category is proven to perform better.
+    # Channel Studio review (Nov 21-Dec 4): best examples were a major
+    # geopolitical development and a high-stakes US political story. This is
+    # a cautious editorial test, not a claim that category alone causes views.
     from news_quality_gate import classify_category
     category = classify_category(headline)
     experiment_bonus = {
-        "IMMIGRATION & POLICY": 4,
-        "WORLD NEWS": 3,
-        "HUMAN INTEREST": 2,
-        "PUBLIC SAFETY": 2,
+        "US POLITICS": 6,
+        "IMMIGRATION & POLICY": 5,
+        "WORLD NEWS": 5,
+        "PUBLIC SAFETY": 3,
+        "HUMAN INTEREST": 1,
+        "WEATHER & CLIMATE": -3,
     }.get(category, 0)
     if experiment_bonus:
         score += experiment_bonus
-        reasons.append(f"7-day watch-time experiment: {category} (+{experiment_bonus})")
+        reasons.append(f"Studio-informed topic test: {category} ({experiment_bonus:+d})")
 
     # Specific names, figures or dates make a headline easier to understand.
     if re.search(r"\d", headline):
@@ -2400,22 +2401,30 @@ Write an ORIGINAL spoken script for a 30-45 second YouTube Short (55-80 words).
 Use ONLY facts explicitly supported by the source material below. Do not add outside
 facts, predictions, invented consequences, quotes, motives, or numbers.
 
-Structure:
-1) Make the first spoken sentence a specific, fact-based hook of 5-9 words.
-   State the development immediately; create curiosity without hype or a misleading tease.
-2) Explain what happened in clear, natural spoken English.
+Structure (optimize the first two seconds for Shorts-feed viewers):
+1) Start on the strongest verified consequence, decision, conflict, or change.
+   The first spoken sentence MUST be a concrete 5-9 word hook with a named person,
+   institution, place, or specific development whenever the source supports it.
+   No greeting, logo introduction, channel name, "here's what happened", or setup.
+2) The first on-screen frame must show the exact story headline/subject immediately;
+   do not open with a generic "TOP STORY", "NEWS UPDATE", or numbered card.
+   Make the opening visual relevant to the story and keep the first caption readable.
+3) Explain what happened in clear, natural spoken English using short sentences.
 3) Make the US audience relevance clear when the source supports it: name the affected
    US state, city, residents, workers, travellers, consumers or public service when
    explicitly identified. For international stories, explain the verified US connection
    only when the source states one. Never invent a US impact or force a US angle.
 4) Explain why it matters ONLY if the source gives enough information; otherwise say
    what is still unknown or what confirmed next step the source reports.
-5) After the core explanation (not in the opening hook), include ONE brief, natural
+5) Keep momentum: each sentence must add a new confirmed fact; remove repeated context
+   and filler. Use a clear sequence: hook, key development, strongest supporting detail,
+   verified impact/unknown, takeaway.
+6) After the core explanation (not in the opening hook), include ONE brief, natural
    channel-subscription invitation. Tie it to the value of future explainers, for example:
    "For clear updates that explain what this means for you, subscribe to Digital Orbit."
    Rephrase naturally when appropriate. Never repeat the CTA, interrupt a sensitive story,
    or make subscription sound required to get important information.
-6) End with a useful takeaway, not a generic engagement-bait question.
+7) End with a useful takeaway, not a generic engagement-bait question.
 
 Do not copy sentences from the source. Paraphrase naturally and add clear explanation
 without changing the facts. Avoid "breaking news" filler, "you won't believe", "what do
