@@ -4,18 +4,13 @@ name: USA News Automation
 on:
   workflow_dispatch:
 
-  # Start at :17 (off the top of the hour) to reduce schedule queue delays; publication targets remain unchanged.
-  # The publication targets below remain 09:00, 13:00 and 17:00 ET.
+  # Hourly US Eastern newsroom checks from 09:00 through 21:00 ET.
+  # GitHub cron is UTC; the job validates the active DST offset and ET hour.
   schedule:
-    # Eastern Daylight Time (EDT)
-    - cron: '17 11 * * *'
-    - cron: '17 15 * * *'
-    - cron: '17 19 * * *'
-
-    # Eastern Standard Time (EST)
-    - cron: '17 12 * * *'
-    - cron: '17 16 * * *'
-    - cron: '17 20 * * *'
+    # EDT: 09:17 ET = 13:17 UTC through 21:17 ET = 01:17 UTC
+    - cron: '17 13-23,0-1 * * *'
+    # EST: 09:17 ET = 14:17 UTC through 21:17 ET = 02:17 UTC
+    - cron: '17 14-23,0-2 * * *'
 
 permissions:
   contents: read
@@ -38,92 +33,53 @@ jobs:
       # BATCH CONFIGURATION
       # =================================
 
-      - name: Set batch configuration
+      - name: Set hourly US Eastern configuration
         env:
           SCHEDULE_TIME: ${{ github.event.schedule }}
         run: |
           ET_OFFSET=$(TZ=America/New_York date +%z)
+          ET_HOUR=$(TZ=America/New_York date +%H)
+          RUN=true
 
-          BATCH=0
-
-          if [ -z "$SCHEDULE_TIME" ]; then
-            echo "Manual run detected."
-            BATCH=1
-
-          else
+          if [ -n "$SCHEDULE_TIME" ]; then
             case "$SCHEDULE_TIME" in
-
-              "17 11 * * *")
-                if [ "$ET_OFFSET" = "-0400" ]; then
-                  BATCH=1
-                fi
+              "17 13-23,0-1 * * *")
+                [ "$ET_OFFSET" = "-0400" ] || RUN=false
                 ;;
-
-              "17 15 * * *")
-                if [ "$ET_OFFSET" = "-0400" ]; then
-                  BATCH=2
-                fi
+              "17 14-23,0-2 * * *")
+                [ "$ET_OFFSET" = "-0500" ] || RUN=false
                 ;;
-
-              "17 19 * * *")
-                if [ "$ET_OFFSET" = "-0400" ]; then
-                  BATCH=3
-                fi
+              *)
+                RUN=false
                 ;;
-
-              "17 12 * * *")
-                if [ "$ET_OFFSET" = "-0500" ]; then
-                  BATCH=1
-                fi
-                ;;
-
-              "17 16 * * *")
-                if [ "$ET_OFFSET" = "-0500" ]; then
-                  BATCH=2
-                fi
-                ;;
-
-              "17 20 * * *")
-                if [ "$ET_OFFSET" = "-0500" ]; then
-                  BATCH=3
-                fi
-                ;;
-
             esac
+          else
+            echo "Manual test run detected."
           fi
 
-          if [ "$BATCH" = "0" ]; then
-            echo "Inactive seasonal schedule."
+          if [ "$ET_HOUR" -lt 9 ] || [ "$ET_HOUR" -gt 21 ]; then
+            RUN=false
+          fi
+
+          if [ "$RUN" != "true" ]; then
             echo "RUN_BATCH=false" >> "$GITHUB_ENV"
+            echo "Outside active US Eastern schedule; skipping."
             exit 0
           fi
 
           echo "RUN_BATCH=true" >> "$GITHUB_ENV"
-          echo "BATCH_NUMBER=$BATCH" >> "$GITHUB_ENV"
-
-          if [ "$BATCH" = "1" ]; then
-            PUBLISH_TIME="09:00"
-            STORY_LIMIT=2
-          elif [ "$BATCH" = "2" ]; then
-            PUBLISH_TIME="13:00"
-            STORY_LIMIT=2
-          else
-            PUBLISH_TIME="17:00"
-            STORY_LIMIT=2
-          fi
-
-          echo "MAX_STORIES=$STORY_LIMIT" >> "$GITHUB_ENV"
-          VOICE_OFFSET=$(( (BATCH - 1) * 5 ))
-
-          echo "ET_PUBLISH_TIME=$PUBLISH_TIME" >> "$GITHUB_ENV"
-          echo "VOICE_OFFSET=$VOICE_OFFSET" >> "$GITHUB_ENV"
+          echo "BATCH_NUMBER=$ET_HOUR" >> "$GITHUB_ENV"
+          echo "MAX_STORIES=2" >> "$GITHUB_ENV"
+          echo "MAX_ATTEMPTS=30" >> "$GITHUB_ENV"
+          echo "BREAKING_NEWS_MODE=true" >> "$GITHUB_ENV"
+          echo "PYTHONUNBUFFERED=1" >> "$GITHUB_ENV"
 
           echo "================================="
-          echo "USA NEWS AUTOMATION"
-          echo "Batch: $BATCH"
-          echo "ET release: $PUBLISH_TIME"
-          echo "ET offset: $ET_OFFSET"
-          echo "Voice offset: $VOICE_OFFSET"
+          echo "DIGITAL ORBIT HOURLY NEWSROOM"
+          echo "US Eastern hour: $ET_HOUR"
+          echo "UTC offset: $ET_OFFSET"
+          echo "Target: up to 2 verified stories"
+          echo "Publishing: near-immediate after QC"
           echo "================================="
 
       # =================================
@@ -195,10 +151,10 @@ jobs:
           YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
 
           BATCH_NUMBER: ${{ env.BATCH_NUMBER }}
-          ET_PUBLISH_TIME: ${{ env.ET_PUBLISH_TIME }}
-          VOICE_OFFSET: ${{ env.VOICE_OFFSET }}
           MAX_STORIES: ${{ env.MAX_STORIES }}
-          MAX_ATTEMPTS: "30"
+          MAX_ATTEMPTS: ${{ env.MAX_ATTEMPTS }}
+          BREAKING_NEWS_MODE: ${{ env.BREAKING_NEWS_MODE }}
+          ENABLE_HF_IMAGE_GENERATION: "true"
           PYTHONUNBUFFERED: "1"
 
         run: |
