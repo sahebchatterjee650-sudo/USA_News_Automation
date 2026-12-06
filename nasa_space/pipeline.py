@@ -140,6 +140,20 @@ def captions(text,dur,path):
         pos=end
     path.write_text("\n".join(blocks),encoding="utf-8")
 
+def download(url,path):
+    with S.get(url,stream=True,timeout=(25,180)) as r:
+        r.raise_for_status()
+        size=0
+        with path.open("wb") as handle:
+            for chunk in r.iter_content(1024*1024):
+                if chunk:
+                    size+=len(chunk)
+                    if size>450*1024*1024:
+                        raise RuntimeError("Source exceeds 450 MB safety limit")
+                    handle.write(chunk)
+    if path.stat().st_size<100000:
+        raise RuntimeError("Source video is unexpectedly small")
+
 def render(src,audio,srt,out,dur):
     sub=str(srt.resolve()).replace("\\","/").replace(":",r"\:")
     # Keep the entire original landscape frame visible inside a colorful 9:16 layout.
