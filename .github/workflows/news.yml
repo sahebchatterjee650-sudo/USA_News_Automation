@@ -62,7 +62,6 @@ jobs:
           echo "================================="
           echo "DIGITAL ORBIT HOURLY NEWSROOM"
           echo "US Eastern hour: $ET_HOUR"
-          echo "UTC offset: $ET_OFFSET"
           echo "Target: up to 2 verified stories"
           echo "Publishing: near-immediate after QC"
           echo "================================="
