@@ -1,7 +1,7 @@
 """NASA-to-Shorts pipeline. All uploads are PRIVATE drafts only."""
 from __future__ import annotations
 import argparse, asyncio, html, json, os, re, subprocess, sys, tempfile
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
@@ -182,9 +182,41 @@ def render(src,audio,srt,out,dur):
         check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
     if out.stat().st_size<100000: raise RuntimeError("Rendered MP4 too small")
 
-def upload_private(video,d,script):
+def scheduled_publish_time():
+    """Return an RFC3339 UTC publish time, or None for non-publishing push events."""
+    event=os.getenv("GITHUB_EVENT_NAME","")
+    now_utc=datetime.now(timezone.utc)
+    now_et=now_utc.astimezone(ET)
+    if event=="push":
+        log("Code push validation only; content generation skipped.")
+        return None
+    if event=="schedule":
+        # GitHub cron is UTC, so include both EST and EDT trigger times.
+        # Only the trigger close to one of the three ET slots proceeds.
+        for day_offset in (0,1):
+            day=(now_et+timedelta(days=day_offset)).date()
+            for hour in (10,15,20):
+                slot=datetime(day.year,day.month,day.day,hour,0,tzinfo=ET)
+                delta=(slot-now_et).total_seconds()/60
+                if -30 <= delta <= 60:
+                    publish=slot if delta>=20 else now_et+timedelta(minutes=20)
+                    return publish.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")
+        log(f"Outside US Eastern publishing window ({now_et:%Y-%m-%d %H:%M %Z}); skipping this DST companion trigger.")
+        return None
+    # A manual run schedules for the next 10 AM, 3 PM or 8 PM US Eastern slot.
+    for day_offset in (0,1):
+        day=(now_et+timedelta(days=day_offset)).date()
+        for hour in (10,15,20):
+            slot=datetime(day.year,day.month,day.day,hour,0,tzinfo=ET)
+            if (slot-now_et).total_seconds()>=20*60:
+                return slot.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")
+    raise RuntimeError("Could not calculate the next US Eastern publish slot.")
+
+def upload_scheduled(video,d,script,publish_at):
     raw=os.getenv("YOUTUBE_TOKEN_JSON","").strip()
-    if not raw: log("No YOUTUBE_TOKEN_JSON; video will be saved as an artifact only."); return None
+    if not raw:
+        log("No YOUTUBE_TOKEN_JSON; video saved as an Actions artifact only, not published.")
+        return None
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
@@ -194,13 +226,25 @@ def upload_private(video,d,script):
     if not creds.valid: raise RuntimeError("YouTube OAuth token invalid; update YOUTUBE_TOKEN_JSON.")
     yt=build("youtube","v3",credentials=creds,cache_discovery=False)
     title=clean(d.get("title","NASA Space Discovery"))[:95]
-    desc=f"{title}\n\n{script}\n\nSource: {d['_nasa_page']}\nFootage source: NASA Image and Video Library. NASA does not endorse Digital Orbit.\n#Shorts #NASA #Space #Science #DigitalOrbit"
-    body={"snippet":{"title":title,"description":desc[:4900],"categoryId":"28","tags":["Digital Orbit","NASA","Space","Science","Astronomy","Shorts"]},"status":{"privacyStatus":"private","selfDeclaredMadeForKids":False}}
-    req=yt.videos().insert(part="snippet,status",body=body,media_body=MediaFileUpload(str(video),mimetype="video/mp4",resumable=True),notifySubscribers=False)
+    local_time=datetime.fromisoformat(publish_at.replace("Z","+00:00")).astimezone(ET)
+    desc=(f"{title}\n\n{script}\n\nSource: {d['_nasa_page']}\n"
+          "Footage source: NASA Image and Video Library. NASA does not endorse Digital Orbit.\n"
+          f"Scheduled publication: {local_time:%A, %B %d at %I:%M %p %Z}.\n"
+          "#Shorts #NASA #Space #Science #DigitalOrbit")
+    body={
+        "snippet":{"title":title,"description":desc[:4900],"categoryId":"28",
+                   "tags":["Digital Orbit","NASA","Space","Science","Astronomy","Shorts"]},
+        "status":{"privacyStatus":"private","publishAt":publish_at,"selfDeclaredMadeForKids":False}
+    }
+    req=yt.videos().insert(part="snippet,status",body=body,
+        media_body=MediaFileUpload(str(video),mimetype="video/mp4",resumable=True),
+        notifySubscribers=False)
     response=None
     while response is None: _,response=req.next_chunk()
+    log(f"Scheduled YouTube PUBLIC release for {local_time:%Y-%m-%d %I:%M %p %Z}: https://www.youtube.com/watch?v={response['id']}")
     return "https://www.youtube.com/watch?v="+response["id"]
-def build_one(d):
+
+def build_one(d,publish_at):
     nid=str(d["nasa_id"]); title=clean(d.get("title","space"))
     stem="nasa_"+nid+"_"+re.sub(r"[^A-Za-z0-9_-]+","_",title)[:45]
     out=OUT/(stem+".mp4"); script=script_for(d)
@@ -211,18 +255,23 @@ def build_one(d):
         td=Path(td); src=td/"source.mp4"; aud=td/"voice.mp3"; srt=td/"captions.srt"
         download(d["_asset_url"],src); asyncio.run(voice(script,aud))
         dur=min(58.0,max(25.0,duration(aud))); captions(script,dur,srt); render(src,aud,srt,out,dur)
-    private_url=upload_private(out,d,script)
-    return {"nasa_id":nid,"title":title,"video":str(out),"private_youtube_url":private_url,"nasa_source":d["_nasa_page"]}
+    public_url=upload_scheduled(out,d,script,publish_at)
+    return {"nasa_id":nid,"title":title,"video":str(out),"scheduled_public_url":public_url,"publish_at_utc":publish_at,"nasa_source":d["_nasa_page"]}
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument("--count",type=int,choices=(1,2,3),default=1); args=ap.parse_args()
-    OUT.mkdir(parents=True,exist_ok=True); seen=load_seen(); found=candidates(seen,args.count)
-    if not found: log("No new eligible NASA video found; nothing uploaded."); (OUT/"run_report.json").write_text("[]"); return 0
+    OUT.mkdir(parents=True,exist_ok=True)
+    publish_at=scheduled_publish_time()
+    if not publish_at:
+        (OUT/"run_report.json").write_text("[]",encoding="utf-8")
+        return 0
+    seen=load_seen(); found=candidates(seen,args.count)
+    if not found: log("No new eligible NASA video found; nothing scheduled."); (OUT/"run_report.json").write_text("[]"); return 0
     results=[]
     for d in found:
         try:
-            results.append(build_one(d)); seen.add(str(d["nasa_id"]))
+            results.append(build_one(d,publish_at)); seen.add(str(d["nasa_id"]))
         except Exception as e: log(f"FAILED {d.get('nasa_id')}: {str(e)[:350]}")
     save_seen(seen); (OUT/"run_report.json").write_text(json.dumps(results,indent=2),encoding="utf-8")
-    log(f"Finished {len(results)} Short(s). Public publishing is disabled.")
+    log(f"Finished {len(results)} video(s). Successful uploads are scheduled to become PUBLIC at the listed ET times.")
     return 0 if results else 1
 if __name__=="__main__": sys.exit(main())
