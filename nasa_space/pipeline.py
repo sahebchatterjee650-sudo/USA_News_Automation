@@ -49,18 +49,30 @@ def mp4_for(nasa_id):
 def candidates(seen,count):
     h=datetime.now(ET).hour; qs=QUERIES[h%len(QUERIES):]+QUERIES[:h%len(QUERIES)]
     found=[]; checked=set()
+    stats={"catalog_items":0,"already_seen":0,"metadata_rejected":0,"no_mp4":0,"eligible":0}
     for q in qs:
         try: items=search(q)
         except Exception as e: log(f"Search failed for {q}: {str(e)[:150]}"); continue
         for item in items:
+            stats["catalog_items"]+=1
             d=(item.get("data") or [{}])[0]; nid=str(d.get("nasa_id","")).strip()
-            if not nid or nid in seen or nid in checked or not usable(d): continue
+            if not nid or nid in seen or nid in checked:
+                stats["already_seen"]+=1
+                continue
+            if not usable(d):
+                stats["metadata_rejected"]+=1
+                continue
             try: url=mp4_for(nid)
-            except Exception as e: log(f"Manifest failed {nid}: {str(e)[:120]}"); continue
-            if not url or urlparse(url).scheme!="https": continue
+            except Exception as e: log(f"Manifest failed {nid}: {str(e)[:120]}"); stats["no_mp4"]+=1; continue
+            if not url or urlparse(url).scheme!="https":
+                stats["no_mp4"]+=1
+                continue
             d["_asset_url"]=url; d["_nasa_page"]=f"https://images.nasa.gov/details/{nid}"; d["_query"]=q
-            found.append(d); checked.add(nid)
-            if len(found)>=count: return found
+            found.append(d); checked.add(nid); stats["eligible"]+=1
+            if len(found)>=count:
+                log(f"NASA candidate diagnostics: {stats}")
+                return found
+    log(f"NASA candidate diagnostics: {stats}")
     return found
 def script_for(d):
     title=clean(d.get("title","NASA Space Discovery")).rstrip(". ")
