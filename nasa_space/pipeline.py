@@ -119,19 +119,16 @@ def srt_time(t):
     return f"{h:02}:{m:02}:{s:02},{ms:03}"
 
 def captions(text,dur,path):
-    # Real SRT with short, readable two-line captions. Keep the file extension .srt.
+    # Short, readable caption chunks sized for a dedicated lower panel.
     words=text.split()
-    chunks=[]
-    current=[]
+    chunks=[]; current=[]
     for word in words:
         candidate=" ".join(current+[word])
-        if current and (len(candidate)>30 or len(current)>=4):
-            chunks.append(" ".join(current))
-            current=[word]
+        if current and (len(candidate)>24 or len(current)>=3):
+            chunks.append(" ".join(current)); current=[word]
         else:
             current.append(word)
-    if current:
-        chunks.append(" ".join(current))
+    if current: chunks.append(" ".join(current))
     weights=[max(1,len(x)) for x in chunks]
     total=sum(weights); pos=0.0; blocks=[]
     for i,(chunk,weight) in enumerate(zip(chunks,weights),1):
@@ -156,26 +153,28 @@ def download(url,path):
 
 def render(src,audio,srt,out,dur):
     sub=str(srt.resolve()).replace("\\","/").replace(":",r"\:")
-    # Landscape source is scaled to the maximum 9:16 canvas width without cropping.
-    # The lower caption panel is kept separate from the footage area.
-    style=("FontName=DejaVu Sans,FontSize=25,Bold=1,"
+    # Full-width landscape picture, with subtitles isolated in a lower panel.
+    style=("FontName=DejaVu Sans,FontSize=20,Bold=1,"
            "PrimaryColour=&H00FFFFFF,OutlineColour=&H0010182A,"
-           "BackColour=&HDD101A32,BorderStyle=3,Outline=1.2,Shadow=0,"
-           "Alignment=2,MarginV=105,MarginL=100,MarginR=100")
+           "BackColour=&HE6101A32,BorderStyle=3,Outline=1,Shadow=0,"
+           "Alignment=2,MarginV=420,MarginL=120,MarginR=120")
     graph=(
         "color=c=#07152F:s=1080x1920:d=60[base];"
-        "[base]drawbox=x=22:y=300:w=1036:h=1320:color=#153A66@1:t=fill,"
-        "drawbox=x=29:y=307:w=1022:h=1306:color=#19D3FF@1:t=6,"
-        "drawbox=x=38:y=316:w=1004:h=1288:color=#A855F7@1:t=3,"
+        "[base]drawbox=x=20:y=300:w=1040:h=1320:color=#153A66@1:t=fill,"
+        "drawbox=x=27:y=307:w=1026:h=1306:color=#19D3FF@1:t=6,"
+        "drawbox=x=36:y=316:w=1008:h=1288:color=#A855F7@1:t=3,"
         "drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:"
-        "text='DIGITAL ORBIT':fontcolor=white:fontsize=46:"
-        "box=1:boxcolor=#102A50@1:boxborderw=16:x=(w-text_w)/2:y=105,"
+        "text='DIGITAL ORBIT':fontcolor=white:fontsize=44:"
+        "box=1:boxcolor=#102A50@1:boxborderw=15:x=(w-text_w)/2:y=95,"
         "drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:"
-        "text='SPACE  |  SCIENCE  |  DISCOVERY':fontcolor=#55DDF5:fontsize=24:"
-        "x=(w-text_w)/2:y=205[canvas];"
-        "[0:v]scale=1000:562:force_original_aspect_ratio=decrease,"
-        "setsar=1,pad=1000:562:(ow-iw)/2:(oh-ih)/2:color=black[landscape];"
-        "[canvas][landscape]overlay=x=40:y=520:shortest=1[framed];"
+        "text='SPACE  |  SCIENCE  |  DISCOVERY':fontcolor=#55DDF5:fontsize=23:"
+        "x=(w-text_w)/2:y=190,"
+        "drawbox=x=40:y=390:w=1000:h=585:color=#102A50@1:t=fill,"
+        "drawbox=x=40:y=1000:w=1000:h=480:color=#0B1930@1:t=fill,"
+        "drawbox=x=40:y=1000:w=1000:h=5:color=#19D3FF@1:t=fill[canvas];"
+        "[0:v]scale=1020:574:force_original_aspect_ratio=decrease,"
+        "setsar=1,pad=1020:574:(ow-iw)/2:(oh-ih)/2:color=#07152F[landscape];"
+        "[canvas][landscape]overlay=x=30:y=395:shortest=1[framed];"
         f"[framed]subtitles='{sub}':force_style='{style}'[v]"
     )
     subprocess.run(["ffmpeg","-y","-i",str(src),"-i",str(audio),
