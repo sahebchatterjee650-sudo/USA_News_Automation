@@ -9,16 +9,20 @@ on:
   workflow_dispatch:
     inputs:
       videos:
-        description: "Number of private test Shorts to generate"
+        description: "Number of Shorts to schedule for public release"
         required: true
         default: "1"
         type: choice
         options: ["1", "2", "3"]
   schedule:
-    # Approximate US Eastern morning, afternoon and evening slots.
-    - cron: "17 14 * * *"
-    - cron: "17 19 * * *"
-    - cron: "17 0 * * *"
+    # Paired UTC triggers cover both EST and EDT. The Python scheduler
+    # proceeds only when a trigger is within the target US Eastern window.
+    - cron: "10 14 * * *"
+    - cron: "10 15 * * *"
+    - cron: "10 19 * * *"
+    - cron: "10 20 * * *"
+    - cron: "10 0 * * *"
+    - cron: "10 1 * * *"
 
 permissions:
   contents: read
@@ -69,7 +73,7 @@ jobs:
       - name: Validate Python
         run: python -m py_compile nasa_space/pipeline.py
 
-      - name: Generate NASA Shorts and upload privately
+      - name: Generate NASA Shorts and schedule public release
         env:
           VIDEO_COUNT: ${{ github.event.inputs.videos || '1' }}
         run: python -m nasa_space.pipeline --count "$VIDEO_COUNT"
