@@ -29,9 +29,14 @@ def clean(s):
     return re.sub(r"\s+"," ",s).strip()
 def usable(d):
     title=clean(d.get("title","")); desc=clean(d.get("description",""))
-    if len(title)<8 or len(desc)<100: return False
+    if len(title)<8 or len(desc)<60: return False
     low=(title+" "+desc).lower()
-    return not any(term.lower() in low for term in BLOCK)
+    # Do not reject NASA catalog records merely because they contain the words
+    # "copyright" or "credit". Only clear restrictions trigger an automatic skip.
+    restrictive=("all rights reserved","licensed footage","third-party footage",
+        "third party footage","not for redistribution","permission required",
+        "do not distribute","no redistribution")
+    return not any(term in low for term in restrictive)
 def search(q):
     r=S.get(SEARCH,params={"q":q,"media_type":"video","page_size":30},timeout=35)
     r.raise_for_status()
