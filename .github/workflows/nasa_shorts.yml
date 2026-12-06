@@ -1,6 +1,11 @@
 name: NASA Space Shorts
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "nasa_space/**"
+      - ".github/workflows/nasa_shorts.yml"
   workflow_dispatch:
     inputs:
       videos:
