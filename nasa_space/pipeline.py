@@ -103,7 +103,11 @@ def script_for(d):
         excerpt.append(p); n+=len(p.split())
         if n>=48: break
     factual=" ".join(excerpt) or " ".join(desc.split()[:65])
-    return re.sub(r"\s+"," ",f"Look beyond Earth. {title}. {factual} This footage comes from NASA's public media library. Follow Digital Orbit for more space and science stories.").strip()
+    cta=("What would you like to learn about next? Comment below. "
+         "The next video could be made for you. Subscribe to Digital Orbit "
+         "for more amazing space discoveries.")
+    return re.sub(r"\s+"," ",f"Look beyond Earth. {title}. {factual} "
+                  f"This footage comes from NASA's public media library. {cta}").strip()
 async def voice(text,path):
     await edge_tts.Communicate(text,VOICE,rate="+2%").save(str(path))
 def duration(path):
@@ -138,43 +142,35 @@ def captions(text,dur,path):
 
 def render(src,audio,srt,out,dur):
     sub=str(srt.resolve()).replace("\\","/").replace(":",r"\:")
-    style=("FontName=DejaVu Sans,FontSize=48,Bold=1,"
-           "PrimaryColour=&H00FFFFFF,OutlineColour=&H00101010,"
-           "BackColour=&H66060812,BorderStyle=3,Outline=1.5,Shadow=0,"
-           "Alignment=2,MarginV=300,MarginL=100,MarginR=100")
-    vf=("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,"
+    # Keep the entire original landscape frame visible inside a colorful 9:16 layout.
+    style=("FontName=DejaVu Sans,FontSize=43,Bold=1,"
+           "PrimaryColour=&H00FFFFFF,OutlineColour=&H0010182A,"
+           "BackColour=&HDD101A32,BorderStyle=3,Outline=2,Shadow=0,"
+           "Alignment=2,MarginV=170,MarginL=105,MarginR=105")
+    graph=(
+        "color=c=#07152F:s=1080x1920:d=60[base];"
+        "[base]drawbox=x=24:y=300:w=1032:h=1320:color=#153A66@1:t=fill,"
+        "drawbox=x=30:y=306:w=1020:h=1308:color=#19D3FF@1:t=7,"
+        "drawbox=x=40:y=316:w=1000:h=1288:color=#A855F7@1:t=3,"
         "drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:"
-        "text='DIGITAL ORBIT  |  SPACE':fontcolor=white:fontsize=32:"
-        "box=1:boxcolor=black@0.48:boxborderw=12:x=(w-text_w)/2:y=92,"
-        f"subtitles='{sub}':force_style='{style}'")
-    subprocess.run(["ffmpeg","-y","-stream_loop","-1","-i",str(src),"-i",str(audio),
-        "-t",f"{dur:.2f}","-vf",vf,"-map","0:v:0","-map","1:a:0","-c:v","libx264",
-        "-preset","veryfast","-crf","24","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k",
-        "-movflags","+faststart","-shortest",str(out)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+        "text='DIGITAL ORBIT':fontcolor=white:fontsize=48:"
+        "box=1:boxcolor=#102A50@1:boxborderw=18:x=(w-text_w)/2:y=115,"
+        "drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:"
+        "text='SPACE  |  SCIENCE  |  DISCOVERY':fontcolor=#55DDF5:fontsize=25:"
+        "x=(w-text_w)/2:y=205[canvas];"
+        "[0:v]scale=980:800:force_original_aspect_ratio=decrease,"
+        "setsar=1,pad=980:800:(ow-iw)/2:(oh-ih)/2:color=#000000[landscape];"
+        "[canvas][landscape]overlay=x=50:y=560:shortest=1[framed];"
+        f"[framed]subtitles='{sub}':force_style='{style}'[v]"
+    )
+    subprocess.run(["ffmpeg","-y","-i",str(src),"-i",str(audio),
+        "-filter_complex",graph,"-map","[v]","-map","1:a:0",
+        "-t",f"{dur:.2f}","-c:v","libx264","-preset","veryfast","-crf","23",
+        "-pix_fmt","yuv420p","-c:a","aac","-b:a","128k",
+        "-movflags","+faststart","-shortest",str(out)],
+        check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
     if out.stat().st_size<100000: raise RuntimeError("Rendered MP4 too small")
 
-def download(url,path):
-    with S.get(url,stream=True,timeout=(25,180)) as r:
-        r.raise_for_status(); size=0
-        with path.open("wb") as f:
-            for chunk in r.iter_content(1024*1024):
-                if chunk:
-                    size+=len(chunk)
-                    if size>450*1024*1024: raise RuntimeError("Source exceeds 450 MB")
-                    f.write(chunk)
-    if path.stat().st_size<100000: raise RuntimeError("Source video too small")
-def render(src,audio,srt,out,dur):
-    sub=str(srt.resolve()).replace("\\","/").replace(":",r"\:")
-    vf=("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,"
-        "drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:"
-        "text='DIGITAL ORBIT  |  SPACE':fontcolor=white:fontsize=34:box=1:"
-        "boxcolor=black@0.42:boxborderw=14:x=(w-text_w)/2:y=90,"
-        f"subtitles='{sub}'")
-    subprocess.run(["ffmpeg","-y","-stream_loop","-1","-i",str(src),"-i",str(audio),
-        "-t",f"{dur:.2f}","-vf",vf,"-map","0:v:0","-map","1:a:0","-c:v","libx264",
-        "-preset","veryfast","-crf","24","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k",
-        "-movflags","+faststart","-shortest",str(out)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
-    if out.stat().st_size<100000: raise RuntimeError("Rendered MP4 too small")
 def upload_private(video,d,script):
     raw=os.getenv("YOUTUBE_TOKEN_JSON","").strip()
     if not raw: log("No YOUTUBE_TOKEN_JSON; video will be saved as an artifact only."); return None
