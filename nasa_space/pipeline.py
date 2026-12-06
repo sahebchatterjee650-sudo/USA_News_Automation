@@ -160,9 +160,7 @@ def render(src,audio,srt,out,dur):
         "drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:"
         "text='DIGITAL ORBIT  |  SPACE':fontcolor=white:fontsize=34:box=1:"
         "boxcolor=black@0.42:boxborderw=14:x=(w-text_w)/2:y=90,"
-        f"subtitles='{sub}':force_style='FontName=DejaVu Sans,FontSize=22,Bold=1,"
-        "PrimaryColour=&H00FFFFFF,OutlineColour=&H00101010,BorderStyle=1,"
-        "Outline=2,Shadow=1,Alignment=2,MarginV=250,MarginL=65,MarginR=65'")
+        f"subtitles='{sub}'")
     subprocess.run(["ffmpeg","-y","-stream_loop","-1","-i",str(src),"-i",str(audio),
         "-t",f"{dur:.2f}","-vf",vf,"-map","0:v:0","-map","1:a:0","-c:v","libx264",
         "-preset","veryfast","-crf","24","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k",
