@@ -156,25 +156,26 @@ def download(url,path):
 
 def render(src,audio,srt,out,dur):
     sub=str(srt.resolve()).replace("\\","/").replace(":",r"\:")
-    # Keep the entire original landscape frame visible inside a colorful 9:16 layout.
-    style=("FontName=DejaVu Sans,FontSize=43,Bold=1,"
+    # Landscape source is scaled to the maximum 9:16 canvas width without cropping.
+    # The lower caption panel is kept separate from the footage area.
+    style=("FontName=DejaVu Sans,FontSize=25,Bold=1,"
            "PrimaryColour=&H00FFFFFF,OutlineColour=&H0010182A,"
-           "BackColour=&HDD101A32,BorderStyle=3,Outline=2,Shadow=0,"
-           "Alignment=2,MarginV=170,MarginL=105,MarginR=105")
+           "BackColour=&HDD101A32,BorderStyle=3,Outline=1.2,Shadow=0,"
+           "Alignment=2,MarginV=105,MarginL=100,MarginR=100")
     graph=(
         "color=c=#07152F:s=1080x1920:d=60[base];"
-        "[base]drawbox=x=24:y=300:w=1032:h=1320:color=#153A66@1:t=fill,"
-        "drawbox=x=30:y=306:w=1020:h=1308:color=#19D3FF@1:t=7,"
-        "drawbox=x=40:y=316:w=1000:h=1288:color=#A855F7@1:t=3,"
+        "[base]drawbox=x=22:y=300:w=1036:h=1320:color=#153A66@1:t=fill,"
+        "drawbox=x=29:y=307:w=1022:h=1306:color=#19D3FF@1:t=6,"
+        "drawbox=x=38:y=316:w=1004:h=1288:color=#A855F7@1:t=3,"
         "drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:"
-        "text='DIGITAL ORBIT':fontcolor=white:fontsize=48:"
-        "box=1:boxcolor=#102A50@1:boxborderw=18:x=(w-text_w)/2:y=115,"
+        "text='DIGITAL ORBIT':fontcolor=white:fontsize=46:"
+        "box=1:boxcolor=#102A50@1:boxborderw=16:x=(w-text_w)/2:y=105,"
         "drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:"
-        "text='SPACE  |  SCIENCE  |  DISCOVERY':fontcolor=#55DDF5:fontsize=25:"
+        "text='SPACE  |  SCIENCE  |  DISCOVERY':fontcolor=#55DDF5:fontsize=24:"
         "x=(w-text_w)/2:y=205[canvas];"
-        "[0:v]scale=980:800:force_original_aspect_ratio=decrease,"
-        "setsar=1,pad=980:800:(ow-iw)/2:(oh-ih)/2:color=#000000[landscape];"
-        "[canvas][landscape]overlay=x=50:y=560:shortest=1[framed];"
+        "[0:v]scale=1000:562:force_original_aspect_ratio=decrease,"
+        "setsar=1,pad=1000:562:(ow-iw)/2:(oh-ih)/2:color=black[landscape];"
+        "[canvas][landscape]overlay=x=40:y=520:shortest=1[framed];"
         f"[framed]subtitles='{sub}':force_style='{style}'[v]"
     )
     subprocess.run(["ffmpeg","-y","-i",str(src),"-i",str(audio),
