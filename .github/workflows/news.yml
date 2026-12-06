@@ -4,13 +4,10 @@ name: USA News Automation
 on:
   workflow_dispatch:
 
-  # Hourly US Eastern newsroom checks from 09:00 through 21:00 ET.
-  # GitHub cron is UTC; the job validates the active DST offset and ET hour.
+  # One UTC cron covers both US Eastern DST offsets without duplicate runs.
+  # The ET-hour gate below keeps production active from 09:00 through 21:00 ET.
   schedule:
-    # EDT: 09:17 ET = 13:17 UTC through 21:17 ET = 01:17 UTC
-    - cron: '17 13-23,0-1 * * *'
-    # EST: 09:17 ET = 14:17 UTC through 21:17 ET = 02:17 UTC
-    - cron: '17 14-23,0-2 * * *'
+    - cron: '17 13-23,0-2 * * *'
 
 permissions:
   contents: read
@@ -37,28 +34,16 @@ jobs:
         env:
           SCHEDULE_TIME: ${{ github.event.schedule }}
         run: |
-          ET_OFFSET=$(TZ=America/New_York date +%z)
           ET_HOUR=$(TZ=America/New_York date +%H)
           RUN=true
 
           if [ -n "$SCHEDULE_TIME" ]; then
-            case "$SCHEDULE_TIME" in
-              "17 13-23,0-1 * * *")
-                [ "$ET_OFFSET" = "-0400" ] || RUN=false
-                ;;
-              "17 14-23,0-2 * * *")
-                [ "$ET_OFFSET" = "-0500" ] || RUN=false
-                ;;
-              *)
-                RUN=false
-                ;;
-            esac
+            echo "Scheduled production run; checking US Eastern hour."
+            if [ "$ET_HOUR" -lt 9 ] || [ "$ET_HOUR" -gt 21 ]; then
+              RUN=false
+            fi
           else
             echo "Manual test run detected."
-          fi
-
-          if [ -n "$SCHEDULE_TIME" ] && { [ "$ET_HOUR" -lt 9 ] || [ "$ET_HOUR" -gt 21 ]; }; then
-            RUN=false
           fi
 
           if [ "$RUN" != "true" ]; then
