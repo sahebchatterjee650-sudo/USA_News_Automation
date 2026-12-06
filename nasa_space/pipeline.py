@@ -109,41 +109,50 @@ async def voice(text,path):
 def duration(path):
     x=subprocess.run(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(path)],capture_output=True,text=True,check=True)
     return max(1.0,float(x.stdout.strip()))
-def ass_time(t):
-    cs=max(0,int(round(t*100)))
-    h,cs=divmod(cs,360000); m,cs=divmod(cs,6000); s,cs=divmod(cs,100)
-    return f"{h}:{m:02}:{s:02}.{cs:02}"
+def srt_time(t):
+    ms=max(0,int(round(t*1000)))
+    h,ms=divmod(ms,3600000); m,ms=divmod(ms,60000); s,ms=divmod(ms,1000)
+    return f"{h:02}:{m:02}:{s:02},{ms:03}"
+
 def captions(text,dur,path):
-    # ASS gives predictable positioning and typography on vertical video.
-    words=text.split(); chunks=[]
-    for i in range(0,len(words),6):
-        line=" ".join(words[i:i+6])
-        if len(line)>34:
-            parts=line.split()
-            mid=max(1,len(parts)//2)
-            line=" ".join(parts[:mid])+"\\\\N"+" ".join(parts[mid:])
-        chunks.append(line.replace("{","(").replace("}",")"))
-    weights=[max(1,len(re.sub(r"\\\\N"," ",x))) for x in chunks]
-    total=sum(weights); pos=0; events=[]
-    for i,(chunk,w) in enumerate(zip(chunks,weights)):
-        end=dur if i==len(chunks)-1 else pos+dur*w/total
-        events.append(f"Dialogue: 0,{ass_time(pos)},{ass_time(end)},Caption,,0,0,0,,{chunk}")
+    # Real SRT with short, readable two-line captions. Keep the file extension .srt.
+    words=text.split()
+    chunks=[]
+    current=[]
+    for word in words:
+        candidate=" ".join(current+[word])
+        if current and (len(candidate)>30 or len(current)>=4):
+            chunks.append(" ".join(current))
+            current=[word]
+        else:
+            current.append(word)
+    if current:
+        chunks.append(" ".join(current))
+    weights=[max(1,len(x)) for x in chunks]
+    total=sum(weights); pos=0.0; blocks=[]
+    for i,(chunk,weight) in enumerate(zip(chunks,weights),1):
+        end=dur if i==len(chunks) else pos+dur*weight/total
+        blocks.append(f"{i}\n{srt_time(pos)} --> {srt_time(end)}\n{chunk}\n")
         pos=end
-    header="""[Script Info]
-ScriptType: v4.00+
-PlayResX: 1080
-PlayResY: 1920
-ScaledBorderAndShadow: yes
-WrapStyle: 2
+    path.write_text("\n".join(blocks),encoding="utf-8")
 
-[V4+ Styles]
-Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Caption,DejaVu Sans,58,&H00FFFFFF,&H0000FFFF,&H00101010,&HAA080D18,-1,0,0,0,100,100,0,0,3,2.5,0,2,90,90,250,1
+def render(src,audio,srt,out,dur):
+    sub=str(srt.resolve()).replace("\\","/").replace(":",r"\:")
+    style=("FontName=DejaVu Sans,FontSize=48,Bold=1,"
+           "PrimaryColour=&H00FFFFFF,OutlineColour=&H00101010,"
+           "BackColour=&H66060812,BorderStyle=3,Outline=1.5,Shadow=0,"
+           "Alignment=2,MarginV=300,MarginL=100,MarginR=100")
+    vf=("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,"
+        "drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:"
+        "text='DIGITAL ORBIT  |  SPACE':fontcolor=white:fontsize=32:"
+        "box=1:boxcolor=black@0.48:boxborderw=12:x=(w-text_w)/2:y=92,"
+        f"subtitles='{sub}':force_style='{style}'")
+    subprocess.run(["ffmpeg","-y","-stream_loop","-1","-i",str(src),"-i",str(audio),
+        "-t",f"{dur:.2f}","-vf",vf,"-map","0:v:0","-map","1:a:0","-c:v","libx264",
+        "-preset","veryfast","-crf","24","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k",
+        "-movflags","+faststart","-shortest",str(out)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+    if out.stat().st_size<100000: raise RuntimeError("Rendered MP4 too small")
 
-[Events]
-Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-"""
-    path.write_text(header+"\\n".join(events)+"\\n",encoding="utf-8")
 def download(url,path):
     with S.get(url,stream=True,timeout=(25,180)) as r:
         r.raise_for_status(); size=0
