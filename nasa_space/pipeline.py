@@ -154,7 +154,7 @@ def download(url,path):
 def render(src,audio,srt,out,dur):
     sub=str(srt.resolve()).replace("\\","/").replace(":",r"\:")
     # Full-width landscape picture, with subtitles isolated in a lower panel.
-    style=("FontName=DejaVu Sans,FontSize=20,Bold=1,"
+    style=("FontName=DejaVu Sans,FontSize=10,Bold=1,"
            "PrimaryColour=&H00FFFFFF,OutlineColour=&H0010182A,"
            "BackColour=&HE6101A32,BorderStyle=3,Outline=1,Shadow=0,"
            "Alignment=2,MarginV=420,MarginL=120,MarginR=120")
