@@ -42,10 +42,29 @@ def search(q):
     r.raise_for_status()
     return r.json().get("collection",{}).get("items",[])
 def mp4_for(nasa_id):
+    # NASA manifests can expose MP4 or MOV video renditions, and some legacy
+    # asset links are HTTP even though the host supports HTTPS.
     r=S.get(ASSET.format(nasa_id),timeout=30); r.raise_for_status()
-    files=r.json().get("collection",{}).get("items",[])
-    urls=[x.get("href","") for x in files if x.get("href","").lower().split("?")[0].endswith(".mp4")]
-    return sorted(urls,key=lambda x:("orig" in x.lower(),"large" in x.lower()),reverse=True)[0] if urls else None
+    payload=r.json()
+    files=(payload.get("collection") or {}).get("items") or []
+    candidates=[]
+    for entry in files:
+        href=str((entry or {}).get("href") or "").strip()
+        if not href:
+            continue
+        parsed=urlparse(href)
+        path=parsed.path.lower()
+        if path.endswith((".mp4",".mov",".m4v",".webm")):
+            if parsed.scheme=="http" and parsed.netloc.endswith("nasa.gov"):
+                href="https://"+parsed.netloc+parsed.path+(("?"+parsed.query) if parsed.query else "")
+            if urlparse(href).scheme=="https":
+                candidates.append(href)
+    if not candidates:
+        # Emit a short manifest sample so future NASA format changes are visible.
+        sample=[str((x or {}).get("href",""))[:180] for x in files[:5]]
+        log(f"No recognized video rendition for {nasa_id}; manifest items={len(files)} sample={sample}")
+        return None
+    return sorted(candidates,key=lambda x:("orig" in x.lower(),"large" in x.lower()),reverse=True)[0]
 def candidates(seen,count):
     h=datetime.now(ET).hour; qs=QUERIES[h%len(QUERIES):]+QUERIES[:h%len(QUERIES)]
     found=[]; checked=set()
