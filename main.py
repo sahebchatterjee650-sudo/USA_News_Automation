@@ -2059,7 +2059,21 @@ def make_video(headline, script, index, news_image=None, summary=""):
         "fontsize=30:fontcolor=white:box=1:boxcolor=0x07172D@1:"
         "boxborderw=18:x='w-mod(t*170\\,w+tw)':y=1830"
     )
-    video_filter += "," + lower_third_filter + "," + ticker_filter
+    # Subtle, continuously moving broadcast graphics keep the visual alive
+    # between scene changes without inventing data or covering the story image.
+    motion_graphics_filter = (
+        "drawbox=x='70+mod(t*260\\,900)':y=390:w=5:h=620:"
+        "color=0x19AAE1@0.22:t=fill,"
+        "drawbox=x=60:y='390+mod(t*175\\,620)':w=960:h=3:"
+        "color=0xFFFFFF@0.10:t=fill,"
+        f"drawbox=x=0:y=1788:w='min(t/{duration:.3f}\\,1)*1080':h=5:"
+        "color=0x19AAE1@0.95:t=fill,"
+        "drawbox=x=60:y=365:w=960:h=5:color=0x19AAE1@0.75:t=fill"
+    )
+    video_filter += (
+        "," + lower_third_filter + "," + ticker_filter
+        + "," + motion_graphics_filter
+    )
     audio_filter = "highpass=f=75,loudnorm=I=-16:TP=-1.5:LRA=11"
 
     try:
