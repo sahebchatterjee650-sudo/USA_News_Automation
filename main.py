@@ -1445,8 +1445,9 @@ def draw_wrapped_text(draw, text, font, max_width, max_lines=4):
     return lines
 
 
-def create_background(headline, index, news_image=None, output_path=None):
-    """Create a polished vertical news scene with category-specific styling."""
+def create_background(headline, index, news_image=None, output_path=None,
+                      segment_text=None, scene_number=None, scene_count=None):
+    """Create a vertical news scene with an optional narration-matched explainer beat."""
     category = get_story_category(headline)
     accent = get_category_accent(category)
     background = Image.new("RGB", (WIDTH, HEIGHT), (5, 12, 27))
@@ -1509,6 +1510,35 @@ def create_background(headline, index, news_image=None, output_path=None):
                   fill=(240, 248, 255), anchor="mm")
 
     draw = ImageDraw.Draw(background)
+
+    # Narration-matched explainer card: each slideshow scene gets its own
+    # source-ordered sentence rather than repeating the same static layout.
+    if segment_text:
+        draw.rounded_rectangle(
+            (78, 805, 1002, 918), radius=20,
+            fill=(3, 13, 29), outline=accent, width=3
+        )
+        scene_label = "STORY EXPLAINER"
+        if scene_number and scene_count:
+            scene_label = f"EXPLAINER  {scene_number:02d} / {scene_count:02d}"
+        draw.text((108, 820), scene_label, font=get_font(22, True), fill=accent)
+        beat_font = get_font(29, True)
+        beat_lines = draw_wrapped_text(draw, segment_text, beat_font, 850, 2)
+        beat_y = 852
+        for beat_line in beat_lines:
+            draw.text((108, beat_y), beat_line, font=beat_font,
+                      fill=(248, 251, 255))
+            beat_y += 34
+
+        # Progress dots show where this visual sits in the narrated sequence.
+        if scene_number and scene_count:
+            dot_count = min(int(scene_count), 6)
+            dot_start = 1002 - (dot_count * 24)
+            for dot_index in range(dot_count):
+                dot_x = dot_start + dot_index * 24
+                dot_color = accent if dot_index < int(scene_number) else (90, 108, 128)
+                draw.ellipse((dot_x, 825, dot_x + 12, 837), fill=dot_color)
+
     # Add a dark headline panel at the foot of the image for legibility.
     draw.rounded_rectangle((60, 930, 1020, 1255), radius=24,
                            fill=(3, 11, 25), outline=accent, width=3)
@@ -1959,11 +1989,18 @@ def get_story_visuals(headline, summary, script, index, fallback_image=None):
         )
     return unique
 
-def create_story_slideshow(headline, index, visuals, duration):
+def create_story_slideshow(headline, index, visuals, duration, script=""):
     slide_paths = []
+    narration_beats = split_script_for_visuals(script, 5) if script else []
     for visual_no, image_path in enumerate(visuals, 1):
         slide_path = VIDEO_DIR / f"slide_{index:02}_{visual_no:02}.png"
-        create_background(headline, index, image_path, output_path=slide_path)
+        beat_index = min(visual_no - 1, max(0, len(narration_beats) - 1))
+        beat_text = narration_beats[beat_index] if narration_beats else None
+        create_background(
+            headline, index, image_path, output_path=slide_path,
+            segment_text=beat_text, scene_number=visual_no,
+            scene_count=len(visuals)
+        )
         slide_paths.append(slide_path)
     concat_path = VIDEO_DIR / f"slideshow_{index:02}.txt"
     per_slide = duration / max(1, len(slide_paths))
@@ -2021,7 +2058,7 @@ def make_video(headline, script, index, news_image=None, summary=""):
         print("VIDEO SKIPPED: no acceptable visual scenes were available.")
         return False
     thumbnail_path = create_shorts_thumbnail(headline, index, visuals[0])
-    concat_path = create_story_slideshow(headline, index, visuals, duration)
+    concat_path = create_story_slideshow(headline, index, visuals, duration, script=script)
     print("Story slideshow slides:", len(visuals), "Thumbnail:", thumbnail_path)
 
     ass = filter_path(ass_path)
