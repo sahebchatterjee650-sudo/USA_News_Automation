@@ -64,7 +64,10 @@ def mp4_for(nasa_id):
         sample=[str((x or {}).get("href",""))[:180] for x in files[:5]]
         log(f"No recognized video rendition for {nasa_id}; manifest items={len(files)} sample={sample}")
         return None
-    return sorted(candidates,key=lambda x:("orig" in x.lower(),"large" in x.lower()),reverse=True)[0]
+    # Keep every supported rendition in preferred quality order. The largest
+    # "orig" asset may exceed the workflow's download safety cap; build_one()
+    # will safely try the next rendition rather than abandoning this NASA item.
+    return sorted(candidates,key=lambda x:("orig" in x.lower(),"large" in x.lower()),reverse=True)
 def candidates(seen,count):
     h=datetime.now(ET).hour; qs=QUERIES[h%len(QUERIES):]+QUERIES[:h%len(QUERIES)]
     found=[]; checked=set()
@@ -81,12 +84,13 @@ def candidates(seen,count):
             if not usable(d):
                 stats["metadata_rejected"]+=1
                 continue
-            try: url=mp4_for(nid)
+            try: urls=mp4_for(nid)
             except Exception as e: log(f"Manifest failed {nid}: {str(e)[:120]}"); stats["no_mp4"]+=1; continue
-            if not url or urlparse(url).scheme!="https":
+            urls=[u for u in (urls or []) if urlparse(u).scheme=="https"]
+            if not urls:
                 stats["no_mp4"]+=1
                 continue
-            d["_asset_url"]=url; d["_nasa_page"]=f"https://images.nasa.gov/details/{nid}"; d["_query"]=q
+            d["_asset_urls"]=urls; d["_asset_url"]=urls[0]; d["_nasa_page"]=f"https://images.nasa.gov/details/{nid}"; d["_query"]=q
             found.append(d); checked.add(nid); stats["eligible"]+=1
             if len(found)>=count:
                 log(f"NASA candidate diagnostics: {stats}")
@@ -249,12 +253,25 @@ def build_one(d,publish_at):
     stem="nasa_"+nid+"_"+re.sub(r"[^A-Za-z0-9_-]+","_",title)[:45]
     out=OUT/(stem+".mp4"); script=script_for(d)
     (OUT/(stem+".txt")).write_text(script+"\n",encoding="utf-8")
-    meta={"nasa_id":nid,"title":title,"date_created":d.get("date_created"),"nasa_page":d["_nasa_page"],"asset_url":d["_asset_url"],"search_query":d["_query"],"rights_note":"Automated metadata screening only; human rights review required before public release."}
-    (OUT/(stem+".json")).write_text(json.dumps(meta,indent=2),encoding="utf-8")
     with tempfile.TemporaryDirectory(prefix="do-nasa-") as td:
         td=Path(td); src=td/"source.mp4"; aud=td/"voice.mp3"; srt=td/"captions.srt"
-        download(d["_asset_url"],src); asyncio.run(voice(script,aud))
+        asset_urls=d.get("_asset_urls") or [d["_asset_url"]]
+        last_error=None
+        for idx,url in enumerate(asset_urls,1):
+            try:
+                download(url,src)
+                d["_asset_url"]=url
+                if idx>1: log(f"Using smaller NASA rendition {idx}/{len(asset_urls)} for {nid} after preferred source was rejected.")
+                break
+            except Exception as e:
+                last_error=e
+                log(f"NASA rendition {idx}/{len(asset_urls)} rejected for {nid}: {str(e)[:160]}")
+        else:
+            raise RuntimeError(f"All {len(asset_urls)} NASA renditions failed; last error: {last_error}")
+        asyncio.run(voice(script,aud))
         dur=min(58.0,max(25.0,duration(aud))); captions(script,dur,srt); render(src,aud,srt,out,dur)
+    meta={"nasa_id":nid,"title":title,"date_created":d.get("date_created"),"nasa_page":d["_nasa_page"],"asset_url":d["_asset_url"],"search_query":d["_query"],"rights_note":"Automated metadata screening only; human rights review required before public release."}
+    (OUT/(stem+".json")).write_text(json.dumps(meta,indent=2),encoding="utf-8")
     public_url=upload_scheduled(out,d,script,publish_at)
     return {"nasa_id":nid,"title":title,"video":str(out),"scheduled_public_url":public_url,"publish_at_utc":publish_at,"nasa_source":d["_nasa_page"]}
 def main():
