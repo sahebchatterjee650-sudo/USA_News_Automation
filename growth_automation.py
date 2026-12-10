@@ -161,28 +161,89 @@ def get_channel_and_uploads(youtube):
         details += part.get("items", [])
     return channel, details
 
+def analytics_service():
+    """Use a separate read-only OAuth token so upload permissions remain untouched."""
+    raw = os.getenv("YOUTUBE_ANALYTICS_TOKEN_JSON", "").strip()
+    if not raw:
+        raise RuntimeError("Missing YOUTUBE_ANALYTICS_TOKEN_JSON; authorize yt-analytics.readonly and add it as a separate GitHub Secret.")
+    scopes = ["https://www.googleapis.com/auth/yt-analytics.readonly"]
+    info = json.loads(raw)
+    creds = Credentials.from_authorized_user_info(info, scopes)
+    if creds.expired and creds.refresh_token:
+        creds.refresh(Request())
+    if not creds.valid:
+        raise RuntimeError("Analytics OAuth token is invalid or lacks read-only Analytics permission.")
+    return build("youtubeAnalytics", "v2", credentials=creds, cache_discovery=False)
+
+
 def analytics_report(channel, videos):
-    stats = channel.get("statistics", {})
-    views = sum(int(v.get("statistics", {}).get("viewCount", 0)) for v in videos)
-    likes = sum(int(v.get("statistics", {}).get("likeCount", 0)) for v in videos)
-    comments = sum(int(v.get("statistics", {}).get("commentCount", 0)) for v in videos)
-    engagement = ((likes + comments) / views * 100) if views else 0
-    lines = [
-        f"- Channel: {channel.get('snippet', {}).get('title', 'DigitalOrbit')}",
-        f"- Subscribers: {stats.get('subscriberCount', 'hidden/unavailable')}",
-        f"- Total channel views: {stats.get('viewCount', 'unavailable')}",
-        f"- Total videos: {stats.get('videoCount', 'unavailable')}",
-        f"- Recent listed videos' current views: {views}",
-        f"- Recent listed videos' likes: {likes}",
-        f"- Recent listed videos' comments: {comments}",
-        f"- Simple interaction rate (likes + comments / views): {engagement:.2f}%",
-        "", "### Recent uploads"
+    """Fetch official YouTube Analytics metrics; never substitute public counters for retention."""
+    from datetime import date, timedelta
+    today = date.today()
+    end_date = today - timedelta(days=2)  # allow YouTube reporting latency
+    start_date = end_date - timedelta(days=27)
+    yt = analytics_service()
+    channel_id = channel.get("id")
+    if not channel_id:
+        raise RuntimeError("Authorized channel ID is missing.")
+
+    def query(metrics, dimensions=None, sort=None, max_results=50):
+        args = {
+            "ids": f"channel=={channel_id}",
+            "startDate": start_date.isoformat(),
+            "endDate": end_date.isoformat(),
+            "metrics": metrics,
+            "maxResults": max_results,
+        }
+        if dimensions:
+            args["dimensions"] = dimensions
+        if sort:
+            args["sort"] = sort
+        return yt.reports().query(**args).execute()
+
+    summary_metrics = "views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,likes,comments,shares,subscribersGained"
+    summary = query(summary_metrics)
+    daily = query("views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage", "day", "day", 30)
+    by_video = query("views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,likes,comments,shares,subscribersGained", "video", "-views", 50)
+    by_country = query("views,estimatedMinutesWatched", "country", "-views", 15)
+
+    def table_block(result):
+        headers = result.get("columnHeaders", [])
+        names = [h.get("name", "") for h in headers]
+        rows = result.get("rows", [])
+        if not rows:
+            return "No Analytics rows returned for this period."
+        output = ["| " + " | ".join(names) + " |", "|" + "|".join(["---"] * len(names)) + "|"]
+        output.extend("| " + " | ".join(str(v) for v in row) + " |" for row in rows)
+        return "\\n".join(output)
+
+    text = [
+        "# Digital Orbit — Official YouTube Analytics",
+        "",
+        f"Reporting window: {start_date.isoformat()} to {end_date.isoformat()} (latest two days excluded for reporting delay).",
+        "Source: YouTube Analytics API v2, read-only OAuth.",
+        "",
+        "## Channel summary",
+        table_block(summary),
+        "",
+        "## Daily performance",
+        table_block(daily),
+        "",
+        "## Top videos by views",
+        table_block(by_video),
+        "",
+        "## Audience countries",
+        table_block(by_country),
+        "",
+        "## Interpretation notes",
+        "- Average view duration and average view percentage are official retention-related metrics.",
+        "- Views and engagement can change as YouTube finalizes reporting.",
+        "- Country totals describe reported audience geography, not a guaranteed targeting outcome.",
+        "- This report does not change video visibility, publishing time, or channel settings.",
     ]
-    for v in sorted(videos, key=lambda x: x.get("snippet", {}).get("publishedAt", ""), reverse=True)[:30]:
-        s = v.get("statistics", {})
-        lines.append(f"- {v.get('snippet', {}).get('title','Untitled')} | Views: {s.get('viewCount','0')} | Likes: {s.get('likeCount','hidden')} | Comments: {s.get('commentCount','hidden')}")
-    lines += ["", "Scope note: channel lifetime totals come from the channel resource; recent listed video totals are the sum of the fetched upload playlist window (up to 200 videos), so these figures are not expected to match.", "This is a simple interaction rate, not YouTube's official engagement metric. Audience retention, impressions, viewed-vs-swiped-away and viewer-online hours require YouTube Analytics API authorization (yt-analytics.readonly)."]
-    write_report("02_youtube_analytics.md", "YouTube Analytics Report", [("Channel performance", "\n".join(lines))])
+    OUT.mkdir(exist_ok=True)
+    (OUT / "02_youtube_analytics.md").write_text("\\n".join(text), encoding="utf-8")
+    print("OFFICIAL YOUTUBE ANALYTICS REPORT SAVED:", OUT / "02_youtube_analytics.md")
 
 def hook_set(title, description=""):
     from growth_quality import build_hooks_and_titles
@@ -277,7 +338,19 @@ def main():
     if enabled("SMART_ENGAGEMENT"):
         engagement_research(yt)
     if enabled("YOUTUBE_ANALYTICS"):
-        analytics_report(channel, videos)
+        try:
+            analytics_report(channel, videos)
+        except Exception as exc:
+            message = (
+                "# Digital Orbit — YouTube Analytics Setup Required\\n\\n"
+                "Official retention, viewed-vs-swiped, and audience reports are not yet available.\\n\\n"
+                f"Reason: {str(exc)[:500]}\\n\\n"
+                "Next step: generate a separate OAuth token with yt-analytics.readonly using "
+                "generate_youtube_analytics_token.py, then save its contents as the GitHub Secret "
+                "YOUTUBE_ANALYTICS_TOKEN_JSON. Existing upload OAuth remains unchanged."
+            )
+            (OUT / "02_youtube_analytics.md").write_text(message, encoding="utf-8")
+            print("YOUTUBE ANALYTICS NEEDS USER AUTHORIZATION:", str(exc)[:300])
     if enabled("VIRAL_CONTENT"):
         generate_viral_content(videos)
     if enabled("COMMUNITY_POSTS"):
