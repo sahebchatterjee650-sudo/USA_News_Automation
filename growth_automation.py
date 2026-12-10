@@ -215,7 +215,7 @@ def analytics_report(channel, videos):
             return "No Analytics rows returned for this period."
         output = ["| " + " | ".join(names) + " |", "|" + "|".join(["---"] * len(names)) + "|"]
         output.extend("| " + " | ".join(str(v) for v in row) + " |" for row in rows)
-        return "\\n".join(output)
+        return "\n".join(output)
 
     text = [
         "# Digital Orbit — Official YouTube Analytics",
@@ -242,7 +242,7 @@ def analytics_report(channel, videos):
         "- This report does not change video visibility, publishing time, or channel settings.",
     ]
     OUT.mkdir(exist_ok=True)
-    (OUT / "02_youtube_analytics.md").write_text("\\n".join(text), encoding="utf-8")
+    (OUT / "02_youtube_analytics.md").write_text("\n".join(text), encoding="utf-8")
     print("OFFICIAL YOUTUBE ANALYTICS REPORT SAVED:", OUT / "02_youtube_analytics.md")
 
 def hook_set(title, description=""):
