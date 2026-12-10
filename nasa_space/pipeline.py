@@ -142,14 +142,19 @@ def captions(text,dur,path):
     path.write_text("\n".join(blocks),encoding="utf-8")
 
 def download(url,path):
+    max_bytes=450*1024*1024
     with S.get(url,stream=True,timeout=(25,180)) as r:
         r.raise_for_status()
+        # Reject known oversized renditions before transferring hundreds of MB.
+        content_length=r.headers.get("Content-Length","").strip()
+        if content_length.isdigit() and int(content_length)>max_bytes:
+            raise RuntimeError(f"Source is {int(content_length)//(1024*1024)} MB; exceeds 450 MB safety limit")
         size=0
         with path.open("wb") as handle:
             for chunk in r.iter_content(1024*1024):
                 if chunk:
                     size+=len(chunk)
-                    if size>450*1024*1024:
+                    if size>max_bytes:
                         raise RuntimeError("Source exceeds 450 MB safety limit")
                     handle.write(chunk)
     if path.stat().st_size<100000:
