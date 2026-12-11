@@ -26,5 +26,33 @@ class GrowthQualityTests(unittest.TestCase):
         self.assertFalse(any(title.endswith(" ") for title in titles))
 
 
+    def test_live_broadcast_titles_are_rejected(self):
+        from growth_quality import is_low_value_broadcast_title
+        self.assertTrue(is_low_value_broadcast_title("LIVE: ABC News Coverage of the White House"))
+        self.assertTrue(is_low_value_broadcast_title("CNN News Live: Special Coverage"))
+
+    def test_routine_roundups_are_rejected(self):
+        from growth_quality import is_low_value_broadcast_title
+        self.assertTrue(is_low_value_broadcast_title("Top Stories of the Day: December 11"))
+        self.assertTrue(is_low_value_broadcast_title("Daily News Roundup"))
+
+    def test_single_story_titles_are_not_rejected_as_broadcasts(self):
+        from growth_quality import is_low_value_broadcast_title
+        self.assertFalse(is_low_value_broadcast_title("Federal Reserve announces interest rate decision"))
+
+    def test_market_headline_with_ai_reference_is_business(self):
+        self.assertEqual(
+            classify_topic("Nvidia stock rises after new AI chip announcement"),
+            ("business", "ব্যবসা ও অর্থনীতির সাম্প্রতিক পরিবর্তন নিয়ে", "business, markets and consumer or worker impact"),
+        )
+
+    def test_different_topics_get_distinct_hook_guidance(self):
+        weather_hooks, _ = build_hooks_and_titles("Major winter storm triggers travel warnings across Ohio")
+        economy_hooks, _ = build_hooks_and_titles("US inflation rate falls to 2.4 percent in November")
+        self.assertNotEqual(weather_hooks[0], economy_hooks[0])
+        self.assertIn("forecast", weather_hooks[0].lower())
+        self.assertIn("numbers", economy_hooks[0].lower() or economy_hooks[1].lower())
+
+
 if __name__ == "__main__":
     unittest.main()
