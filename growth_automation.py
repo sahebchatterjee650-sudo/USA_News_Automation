@@ -88,7 +88,12 @@ def make_comment(title, description):
     return discussion_prompt(clean_text(title), clean_text(description))
 
 def engagement_research(youtube):
-    rows, seen = [], set()
+    rows, seen_ids, seen_story_titles = [], set(), []
+    skipped_broadcasts = 0
+    skipped_cross_publisher_duplicates = 0
+    from growth_quality import is_low_value_broadcast_title
+    from news_quality_gate import is_near_duplicate
+
     after = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
     for channel_name, query in CHANNELS:
         try:
@@ -115,12 +120,29 @@ def engagement_research(youtube):
                 sn = item.get("snippet", {})
                 title, desc = clean_text(sn.get("title", "")), clean_text(sn.get("description", ""))
                 vid = item.get("id", {}).get("videoId")
-                if not vid or vid in seen or not safe_topic(title, desc):
+                if not vid or vid in seen_ids or not safe_topic(title, desc):
                     continue
+
+                broadcast_reason = is_low_value_broadcast_title(title)
+                if broadcast_reason:
+                    skipped_broadcasts += 1
+                    print("ENGAGEMENT RESEARCH: live/roundup video skipped:", title, "|", broadcast_reason)
+                    continue
+
+                duplicate_title = next(
+                    (old for old in seen_story_titles if is_near_duplicate(title, old, threshold=0.62)),
+                    None
+                )
+                if duplicate_title:
+                    skipped_cross_publisher_duplicates += 1
+                    print("ENGAGEMENT RESEARCH: cross-publisher duplicate skipped:", title, "| matched:", duplicate_title)
+                    continue
+
                 # Description must contain useful prose; hashtag-only results are rejected.
                 if len(desc.split()) < 12:
                     continue
-                seen.add(vid)
+                seen_ids.add(vid)
+                seen_story_titles.append(title)
                 bn_topic, en_topic = topic_for(title, desc)
                 discussion = make_comment(title, desc)
                 rows.append(
@@ -133,9 +155,14 @@ def engagement_research(youtube):
                 )
         except Exception as exc:
             rows.append(f"### {channel_name}\nSearch unavailable: {str(exc)[:220]}\n")
+    note = (
+        "একই ভিডিও ID একবারই রাখা হয়। বিভিন্ন Publisher-এর কাছাকাছি একই ঘটনার শিরোনাম একটিতে নামিয়ে আনা হয়; LIVE stream ও routine roundup বাদ পড়ে। "
+        "বিতর্কিত/সংবেদনশীল শব্দ থাকলে বাদ দেওয়া হয়। এগুলি Draft; কোনো Like বা Comment স্বয়ংক্রিয়ভাবে পোস্ট করা হয় না.\n"
+        f"Skipped LIVE/roundup titles: {skipped_broadcasts}; skipped cross-publisher near-duplicates: {skipped_cross_publisher_duplicates}."
+    )
     write_report("01_smart_engagement.md", "Smart Engagement Research", [
         ("নিরাপদ, ইউনিক ভিডিও ও Comment Draft", "\n".join(rows) if rows else "বর্ণনা যথেষ্ট বিস্তারিত এমন নতুন ও নিরাপদ ভিডিও পাওয়া যায়নি।"),
-        ("নোট", "একই ভিডিও একবারই রাখা হয়। বিতর্কিত/সংবেদনশীল শব্দ থাকলে বাদ দেওয়া হয়। এগুলি Draft; কোনো Like বা Comment স্বয়ংক্রিয়ভাবে পোস্ট করা হয় না।")
+        ("নোট", note)
     ])
 
 def get_channel_and_uploads(youtube):
@@ -177,7 +204,7 @@ def analytics_service():
 
 
 def analytics_report(channel, videos):
-    """Fetch official YouTube Analytics metrics; never substitute public counters for retention."""
+    """Fetch official YouTube Analytics metrics and map video IDs to channel titles."""
     from datetime import date, timedelta
     today = date.today()
     end_date = today - timedelta(days=2)  # allow YouTube reporting latency
@@ -186,6 +213,17 @@ def analytics_report(channel, videos):
     channel_id = channel.get("id")
     if not channel_id:
         raise RuntimeError("Authorized channel ID is missing.")
+
+    video_lookup = {}
+    for video in videos or []:
+        video_id = video.get("id")
+        if not video_id:
+            continue
+        snippet = video.get("snippet", {})
+        video_lookup[video_id] = {
+            "title": clean_text(snippet.get("title", "")) or "Title unavailable",
+            "published_at": snippet.get("publishedAt", ""),
+        }
 
     def query(metrics, dimensions=None, sort=None, max_results=50):
         args = {
@@ -207,6 +245,9 @@ def analytics_report(channel, videos):
     by_video = query("views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,likes,comments,shares,subscribersGained", "video", "-views", 50)
     by_country = query("views,estimatedMinutesWatched", "country", "-views", 15)
 
+    def cell(value):
+        return str(value if value is not None else "").replace("|", "\\\\|").replace("\\n", " ")
+
     def table_block(result):
         headers = result.get("columnHeaders", [])
         names = [h.get("name", "") for h in headers]
@@ -214,8 +255,31 @@ def analytics_report(channel, videos):
         if not rows:
             return "No Analytics rows returned for this period."
         output = ["| " + " | ".join(names) + " |", "|" + "|".join(["---"] * len(names)) + "|"]
-        output.extend("| " + " | ".join(str(v) for v in row) + " |" for row in rows)
-        return "\n".join(output)
+        output.extend("| " + " | ".join(cell(v) for v in row) + " |" for row in rows)
+        return "\\n".join(output)
+
+    def video_table_block(result):
+        headers = result.get("columnHeaders", [])
+        names = [h.get("name", "") for h in headers]
+        rows = result.get("rows", [])
+        if not rows:
+            return "No Analytics video rows returned for this period."
+        if "video" not in names:
+            return table_block(result)
+        video_index = names.index("video")
+        metric_indexes = [i for i, name in enumerate(names) if name != "video"]
+        output = [
+            "| Video title | Video ID | " + " | ".join(names[i] for i in metric_indexes) + " | Watch link |",
+            "|" + "|".join(["---"] * (len(metric_indexes) + 3)) + "|",
+        ]
+        for row in rows:
+            video_id = str(row[video_index])
+            metadata = video_lookup.get(video_id, {})
+            title = cell(metadata.get("title") or "Title not found in latest upload index")
+            metrics = [cell(row[i]) for i in metric_indexes]
+            watch_link = f"[Open](https://www.youtube.com/watch?v={video_id})"
+            output.append("| " + " | ".join([title, cell(video_id)] + metrics + [watch_link]) + " |")
+        return "\\n".join(output)
 
     text = [
         "# Digital Orbit — Official YouTube Analytics",
@@ -229,20 +293,22 @@ def analytics_report(channel, videos):
         "## Daily performance",
         table_block(daily),
         "",
-        "## Top videos by views",
-        table_block(by_video),
+        "## Top videos by views — mapped to titles and links",
+        video_table_block(by_video),
         "",
         "## Audience countries",
         table_block(by_country),
         "",
         "## Interpretation notes",
+        "- Video IDs are matched against the channel's latest upload metadata; an unmatched ID is labelled rather than guessed.",
         "- Average view duration and average view percentage are official retention-related metrics.",
+        "- Average view percentage can exceed 100% when viewers replay or loop a video; it is not a data error by itself.",
         "- Views and engagement can change as YouTube finalizes reporting.",
         "- Country totals describe reported audience geography, not a guaranteed targeting outcome.",
         "- This report does not change video visibility, publishing time, or channel settings.",
     ]
     OUT.mkdir(exist_ok=True)
-    (OUT / "02_youtube_analytics.md").write_text("\n".join(text), encoding="utf-8")
+    (OUT / "02_youtube_analytics.md").write_text("\\n".join(text), encoding="utf-8")
     print("OFFICIAL YOUTUBE ANALYTICS REPORT SAVED:", OUT / "02_youtube_analytics.md")
 
 def hook_set(title, description=""):
@@ -255,13 +321,16 @@ def generate_viral_content(videos):
     for v in videos[:20]:
         sn = v.get("snippet", {})
         title = clean_text(sn.get("title", "USA News Update"))
+        video_id = v.get("id", "")
+        video_link = f"https://www.youtube.com/watch?v={video_id}" if video_id else "Link unavailable"
         from growth_quality import build_hooks_and_titles
         hooks, titles = build_hooks_and_titles(title, clean_text(sn.get("description", "")))
         sections.append(
             f"### Original: {title}\n"
+            f"- Source video: {video_link}\n"
             + "\n".join(f"- Hook {i+1}: {h}" for i, h in enumerate(hooks)) + "\n"
             + "\n".join(f"- Title option {i+1}: {t}" for i, t in enumerate(titles)) + "\n"
-            + "- বাংলা নোট: শিরোনামগুলি উৎসের শিরোনাম থেকে তৈরি খসড়া; প্রকাশের আগে তথ্য যাচাই করুন।\n"
+            + "- বাংলা নোট: হুক ও শিরোনামগুলি খসড়া; প্রকাশের আগে মূল ভিডিওর তথ্যের সঙ্গে মিলিয়ে নিন।\n"
         )
     write_report("03_viral_hooks_titles.md", "Viral Hook & Title Generator", [("Topic-specific drafts", "\n".join(sections) or "No recent videos found.")])
 
@@ -319,7 +388,11 @@ def weekly_report(videos):
     likes = sum(int(v.get("statistics", {}).get("likeCount", 0)) for v in recent)
     comments = sum(int(v.get("statistics", {}).get("commentCount", 0)) for v in recent)
     top = sorted(recent, key=lambda v: int(v.get("statistics", {}).get("viewCount", 0)), reverse=True)[:5]
-    top_lines = [f"- {v.get('snippet', {}).get('title', 'Untitled')} — {v.get('statistics', {}).get('viewCount', '0')} views" for v in top]
+    top_lines = [
+        f"- {clean_text(v.get('snippet', {}).get('title', 'Untitled'))} — {v.get('statistics', {}).get('viewCount', '0')} views — "
+        f"https://www.youtube.com/watch?v={v.get('id', '')}"
+        for v in top
+    ]
     write_report("06_weekly_growth_report.md", "Weekly Growth Report", [
         ("Last 7 days", f"- Videos: {len(recent)}\n- Current views on these videos: {views}\n- Likes: {likes}\n- Comments: {comments}"),
         ("Top videos", "\n".join(top_lines) or "No recent uploads in the last 7 days."),
