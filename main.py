@@ -1051,20 +1051,35 @@ def generate_free_ai_news_image(headline, scene_text, index, visual_no=0):
     HF_AI_ATTEMPTED = True
     HF_AI_REQUEST_COUNT += 1
     scene = re.sub(r"\s+", " ", f"{headline}. {scene_text}").strip()
+    lower_scene = scene.lower()
+    high_risk_news = any(term in lower_scene for term in (
+        "senate", "congress", "president", "governor", "white house",
+        "court", "judge", "lawsuit", "election", "campaign", "politic",
+        "war", "military", "terror", "shooting", "police", "immigration",
+    ))
+    if high_risk_news:
+        visual_direction = (
+            "Use a non-identifiable contextual setting only: an empty US Senate chamber, "
+            "the exterior of the US Capitol, an empty government corridor, or a wide "
+            "architectural view. Do not show people, politicians, officials, faces, "
+            "press conferences, podium speakers, documents, papers, signs, or screens. "
+            "Do not depict the reported event as if it were a real photograph."
+        )
+    else:
+        visual_direction = (
+            "Use a contextual editorial scene with no identifiable real person and "
+            "no invented specific event. Prefer objects, locations, or wide scenes "
+            "over close-up faces."
+        )
     prompt = (
-        "Photorealistic editorial news photography for a professional US news "
-        "briefing. Show this scene: " + scene[:650] + ". "
-        "Use the visual language of a real press photograph: natural lighting, "
-        "authentic locations, realistic people and objects, documentary camera, "
-        "credible proportions, subtle cinematic contrast, detailed textures. "
-        "Vertical 9:16 composition with the main subject centered and visible. "
-        "Absolutely no text, letters, numbers, typography, documents, paper sheets, "
-        "flyers, posters, newspapers, signs, screens full of writing, logos, "
-        "watermarks, graphic icons, vector art, cartoon, illustration, diagram, "
-        "or infographic. Show a real-world photographic scene, not a designed graphic. "
-        "For political or breaking-news stories, create a contextual editorial "
-        "scene and do not fabricate a specific event, quote, or identifiable "
-        "real person's likeness."
+        "Photorealistic AI-generated editorial illustration for a professional US "
+        "news explainer, not documentary evidence. Context: " + scene[:650] + ". "
+        + visual_direction + " "
+        "Natural lighting, realistic proportions, credible locations, subtle cinematic "
+        "contrast, detailed textures, vertical 9:16 composition. No visible text, letters, "
+        "numbers, typography, documents, paper sheets, flyers, posters, newspapers, "
+        "signs, screens with writing, logos, watermarks, graphic icons, vector art, "
+        "cartoon, diagram, or infographic. Leave all explanatory words to the video editor."
     )
     try:
         from gradio_client import Client
@@ -1497,6 +1512,17 @@ def create_background(headline, index, news_image=None, output_path=None,
                                  method=Image.Resampling.LANCZOS,
                                  centering=(0.5, 0.42))
             background.paste(photo, (60, 390))
+            if Path(news_image).name.startswith("ai_visual_"):
+                # Make synthetic imagery visible to viewers, not just in upload metadata.
+                draw = ImageDraw.Draw(background)
+                draw.rounded_rectangle(
+                    (78, 406, 400, 456), radius=12,
+                    fill=(5, 12, 26), outline=(255, 195, 65), width=2
+                )
+                draw.text(
+                    (96, 419), "AI-GENERATED VISUAL",
+                    font=get_font(20, True), fill=(255, 225, 150)
+                )
         except Exception as error:
             print("Could not place story image:", str(error)[:180])
             draw = ImageDraw.Draw(background)
