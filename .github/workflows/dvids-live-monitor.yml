@@ -1,6 +1,11 @@
 name: DVIDS Live Broadcast Monitor
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "dvids_live_monitor.py"
+      - ".github/workflows/dvids-live-monitor.yml"
   workflow_dispatch:
   schedule:
     # Check every six hours; adjust only after confirming API usage limits.
