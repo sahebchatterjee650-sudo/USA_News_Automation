@@ -1,6 +1,17 @@
 name: Safe Growth System Tests
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "main.py"
+      - "growth_automation.py"
+      - "growth_quality.py"
+      - "news_quality_gate.py"
+      - "dvids_live_monitor.py"
+      - ".github/workflows/growth-tests.yml"
+      - ".github/workflows/dvids-live-monitor.yml"
+      - "tests/**"
   pull_request:
     branches:
       - main
@@ -9,10 +20,12 @@ on:
       - "growth_automation.py"
       - "growth_quality.py"
       - "news_quality_gate.py"
+      - "dvids_live_monitor.py"
       - ".github/workflows/news.yml"
-      - "tests/**"
-      - "main.py"
       - ".github/workflows/growth-tests.yml"
+      - ".github/workflows/dvids-live-monitor.yml"
+      - "tests/**"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -22,23 +35,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Check out code
+      - name: Check out repository
         uses: actions/checkout@v7.0.1
-
       - name: Set up Python
         uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
-
       - name: Install only runtime libraries needed for import and tests
         run: |
           python -m pip install --disable-pip-version-check feedparser edge-tts Pillow requests
-
       - name: Compile Python files
         run: |
-          python -m py_compile main.py youtube_upload.py scheduling.py growth_automation.py growth_quality.py news_quality_gate.py tests/test_news_quality_gate.py tests/test_growth_system.py tests/test_adaptive_scheduling.py tests/test_growth_quality.py
-
-      - name: Run offline editorial tests
+          python -m py_compile main.py youtube_upload.py scheduling.py growth_automation.py growth_quality.py news_quality_gate.py dvids_live_monitor.py tests/test_news_quality_gate.py tests/test_growth_system.py tests/test_adaptive_scheduling.py tests/test_growth_quality.py tests/test_dvids_live_monitor.py
+      - name: Run offline editorial and DVIDS tests
         env:
           PYTHONUNBUFFERED: "1"
         run: |
