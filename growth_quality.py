@@ -16,7 +16,7 @@ RULES = [
 ]
 
 def _text(title, description=""):
-    value = re.sub(r"https?://\\S+", " ", f"{title or ''} {description or ''}".lower())
+    value = re.sub(r"https?://\S+", " ", f"{title or ''} {description or ''}".lower())
     return " " + re.sub(r"[^a-z0-9]+", " ", value).strip() + " "
 
 def classify_topic(title, description=""):
@@ -30,7 +30,7 @@ def classify_topic(title, description=""):
         "rate hike", "federal reserve", "fed decision", "unemployment", "jobs report",
         "payroll", "wages", "mortgage", "consumer price", "economic growth",
     )
-    if any(re.search(r"\\b" + re.escape(term) + r"\\b", normalized) for term in financial_signals):
+    if any(re.search(r"\b" + re.escape(term) + r"\b", normalized) for term in financial_signals):
         return "business", "ব্যবসা ও অর্থনীতির সাম্প্রতিক পরিবর্তন নিয়ে", "business, markets and consumer or worker impact"
 
     for category, keywords, bn, en in RULES:
@@ -40,12 +40,12 @@ def classify_topic(title, description=""):
 
 def is_low_value_broadcast_title(title):
     """Return a reason for skipping livestreams and routine roundup videos."""
-    text = re.sub(r"\\s+", " ", (title or "")).strip()
+    text = re.sub(r"\s+", " ", (title or "")).strip()
     patterns = [
-        (r"^(?:live|watch live|watch: live|streaming live)\\b", "livestream or live broadcast title"),
-        (r"\\b(?:live stream|live coverage|live blog|full broadcast|full episode|full show)\\b", "full livestream/broadcast rather than a discrete news story"),
-        (r"\\b(?:abc|cbs|nbc|cnn|fox)\\s+news\\s+live\\b", "continuous news channel stream"),
-        (r"^(?:top stories (?:of the day|today)|daily news roundup|weekly news roundup|news recap)\\b", "routine roundup/recap rather than a distinct story"),
+        (r"^(?:live|watch live|watch: live|streaming live)\b", "livestream or live broadcast title"),
+        (r"\b(?:live stream|live coverage|live blog|full broadcast|full episode|full show)\b", "full livestream/broadcast rather than a discrete news story"),
+        (r"\b(?:abc|cbs|nbc|cnn|fox)\s+news\s+live\b", "continuous news channel stream"),
+        (r"^(?:top stories (?:of the day|today)|daily news roundup|weekly news roundup|news recap)\b", "routine roundup/recap rather than a distinct story"),
     ]
     for pattern, reason in patterns:
         if re.search(pattern, text, re.IGNORECASE):
@@ -78,7 +78,7 @@ def _clip_words(value, limit):
 
 def build_hooks_and_titles(title, description=""):
     """Create varied, topic-specific factual packaging drafts; never predict virality."""
-    headline = re.sub(r"\\s+", " ", (title or "This latest US update")).strip().rstrip(".")
+    headline = re.sub(r"\s+", " ", (title or "This latest US update")).strip().rstrip(".")
     category, _, _ = classify_topic(headline, description)
     subject = _clip_words(headline, 10)
 
@@ -104,8 +104,8 @@ def build_hooks_and_titles(title, description=""):
         f"What is confirmed about {subject}—and what is still unknown?",
     ]
 
-    decision_pattern = r"\\b(votes?|voted|passes|passed|signs|signed|rules|ruled|orders?|ordered|approves|approved|rejects|rejected|announces|announced)\\b"
-    number_pattern = r"(?:\\$\\s?\\d[\\d,.]*|\\b\\d+(?:\\.\\d+)?\\s?%|\\b\\d[\\d,.]*\\s?(?:million|billion|trillion))"
+    decision_pattern = r"\b(votes?|voted|passes|passed|signs|signed|rules|ruled|orders?|ordered|approves|approved|rejects|rejected|announces|announced)\b"
+    number_pattern = r"(?:\$\s?\d[\d,.]*|\b\d+(?:\.\d+)?\s?%|\b\d[\d,.]*\s?(?:million|billion|trillion))"
     if re.search(decision_pattern, headline, re.IGNORECASE):
         title_angle = "Decision & Official Response"
     elif re.search(number_pattern, headline, re.IGNORECASE):
