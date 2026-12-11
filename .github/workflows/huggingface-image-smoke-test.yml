@@ -1,0 +1,42 @@
+name: Hugging Face ZeroGPU Image Smoke Test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/huggingface-image-smoke-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  one-image-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      ENABLE_HF_IMAGE_GENERATION: "true"
+      HF_AI_MAX_REQUESTS: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install image test dependencies
+        run: |
+          python -m pip install --disable-pip-version-check requests Pillow gradio_client feedparser edge-tts google-genai
+      - name: Generate exactly one test image
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python -u huggingface_image_smoke_test.py
+      - name: Save generated test image
+        if: always()
+        uses: actions/upload-artifact@v6.0.0
+        with:
+          name: huggingface-one-image-smoke-test
+          path: output_videos/ai_visual_90_00.jpg
+          if-no-files-found: warn
+          retention-days: 7
