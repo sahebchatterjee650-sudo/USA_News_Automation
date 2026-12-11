@@ -2631,39 +2631,47 @@ PUBLISHER MATERIAL:
                 # Optional community extras are excluded from the core video pipeline.
                 created_stories.append((headline, link))
 
-                # Upload immediately after each MP4 is rendered.
-                # YouTube stores the video and publishes it at its scheduled time.
-                try:
-                    from youtube_upload import upload_video
-                    youtube_result = upload_video(
-                        video_path=VIDEO_DIR / f"news_{next_index:02}.mp4",
-                        headline=video_title,
-                        source_url=link,
-                        index=video_count,
-                        contains_synthetic_media=any(
-                            VIDEO_DIR.glob(f"ai_visual_{next_index:02}_*.jpg")
-                        ),
-                        publish_immediately=breaking_mode
-                    )
-                    print("YOUTUBE UPLOAD SUCCESS:", youtube_result)
-                except Exception as upload_error:
+                # A dry-run validates the full render/QC path without calling YouTube upload.
+                dry_run = os.getenv("DRY_RUN", "false").strip().lower() in ("1", "true", "yes")
+                if dry_run:
                     print(
-                        "YOUTUBE UPLOAD DEFERRED:",
-                        headline,
-                        str(upload_error)[:700]
+                        "DRY RUN: PRE-PUBLISH QC PASSED; YouTube upload skipped intentionally:",
+                        headline
                     )
-                    # Preserve the validated MP4 and retry metadata as an artifact.
-                    # A YouTube quota limit must not stop news collection/rendering.
-                    pending_uploads.append({
-                        "video_file": str((VIDEO_DIR / f"news_{next_index:02}.mp4").as_posix()),
-                        "headline": video_title,
-                        "source_url": link,
-                        "contains_synthetic_media": any(
-                            VIDEO_DIR.glob(f"ai_visual_{next_index:02}_*.jpg")
-                        ),
-                        "reason": str(upload_error)[:500],
-                        "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-                    })
+                else:
+                    # Upload immediately after each MP4 is rendered.
+                    # YouTube stores the video and publishes it at its scheduled time.
+                    try:
+                        from youtube_upload import upload_video
+                        youtube_result = upload_video(
+                            video_path=VIDEO_DIR / f"news_{next_index:02}.mp4",
+                            headline=video_title,
+                            source_url=link,
+                            index=video_count,
+                            contains_synthetic_media=any(
+                                VIDEO_DIR.glob(f"ai_visual_{next_index:02}_*.jpg")
+                            ),
+                            publish_immediately=breaking_mode
+                        )
+                        print("YOUTUBE UPLOAD SUCCESS:", youtube_result)
+                    except Exception as upload_error:
+                        print(
+                            "YOUTUBE UPLOAD DEFERRED:",
+                            headline,
+                            str(upload_error)[:700]
+                        )
+                        # Preserve the validated MP4 and retry metadata as an artifact.
+                        # A YouTube quota limit must not stop news collection/rendering.
+                        pending_uploads.append({
+                            "video_file": str((VIDEO_DIR / f"news_{next_index:02}.mp4").as_posix()),
+                            "headline": video_title,
+                            "source_url": link,
+                            "contains_synthetic_media": any(
+                                VIDEO_DIR.glob(f"ai_visual_{next_index:02}_*.jpg")
+                            ),
+                            "reason": str(upload_error)[:500],
+                            "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                        })
 
                 video_count += 1
                 selected_headlines.append(normalized_headline)
