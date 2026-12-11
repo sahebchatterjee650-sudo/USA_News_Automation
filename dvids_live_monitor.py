@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -63,11 +63,11 @@ def fetch_event_details(api_key: str, event_id: str) -> dict:
     return details
 
 
-def probe_hls_stream(url: str | None, is_live: bool) -> dict:
-    """Read at most 512 bytes from a currently live HLS playlist; never save video."""
+def probe_hls_stream(url: str | None, is_live: bool, preflight: bool = False) -> dict:
+    """Read at most 512 bytes from a live or imminent HLS playlist; never save video."""
     if not url:
         return {"status": "not_listed", "http_status": None, "playlist_confirmed": False}
-    if not is_live:
+    if not is_live and not preflight:
         return {"status": "not_probed_event_not_live", "http_status": None, "playlist_confirmed": False}
 
     response = None
@@ -87,11 +87,11 @@ def probe_hls_stream(url: str | None, is_live: bool) -> dict:
             return {"status": "http_unavailable", "http_status": status, "playlist_confirmed": False}
         first_chunk = next(response.iter_content(chunk_size=512), b"")
         confirmed = first_chunk.lstrip().startswith(b"#EXTM3U")
-        return {
-            "status": "playlist_accessible" if confirmed else "response_not_hls_playlist",
-            "http_status": status,
-            "playlist_confirmed": confirmed,
-        }
+        if confirmed:
+            label = "playlist_accessible" if is_live else "playlist_accessible_before_start"
+        else:
+            label = "response_not_hls_playlist"
+        return {"status": label, "http_status": status, "playlist_confirmed": confirmed}
     except requests.RequestException as exc:
         return {
             "status": f"probe_error_{type(exc).__name__}",
@@ -141,10 +141,13 @@ def enrich_event(item: dict, api_key: str, now: datetime) -> dict:
 
     begin = parse_datetime(safe.get("begin_utc"))
     end = parse_datetime(safe.get("end_utc"))
-    is_live = bool(begin and end and begin <= now.astimezone(UTC) <= end)
+    now_utc = now.astimezone(UTC)
+    is_live = bool(begin and end and begin <= now_utc <= end)
+    preflight = bool(begin and now_utc < begin <= now_utc + timedelta(hours=2))
     safe["is_live_by_schedule"] = is_live
+    safe["starts_within_2h"] = preflight
     safe["has_hls_stream"] = bool(safe.get("hls_url"))
-    safe["stream_probe"] = probe_hls_stream(safe.get("hls_url"), is_live)
+    safe["stream_probe"] = probe_hls_stream(safe.get("hls_url"), is_live, preflight)
     safe["asset_rights_review_required"] = True
     return safe
 
@@ -175,6 +178,8 @@ def main() -> int:
     detail_success = 0
     active_probe_count = 0
     accessible_count = 0
+    preflight_probe_count = 0
+    preflight_accessible_count = 0
 
     for item in items:
         if not isinstance(item, dict):
@@ -187,6 +192,10 @@ def main() -> int:
             active_probe_count += 1
             if safe["stream_probe"]["playlist_confirmed"]:
                 accessible_count += 1
+        if safe["starts_within_2h"] and safe["has_hls_stream"]:
+            preflight_probe_count += 1
+            if safe["stream_probe"]["playlist_confirmed"]:
+                preflight_accessible_count += 1
 
     lines = [
         "# Digital Orbit — DVIDS Live Webcast Monitor",
@@ -197,6 +206,8 @@ def main() -> int:
         f"- Currently live by scheduled times: {sum(1 for x in safe_items if x['is_live_by_schedule'])}",
         f"- Active HLS playlists probed: {active_probe_count}",
         f"- Active HLS playlists confirmed: {accessible_count}",
+        f"- Upcoming HLS preflight probes (starts within 2 hours): {preflight_probe_count}",
+        f"- Upcoming HLS preflight playlists confirmed: {preflight_accessible_count}",
         "",
     ]
 
@@ -212,7 +223,8 @@ def main() -> int:
             f"- HLS feed listed: {'Yes' if safe['has_hls_stream'] else 'No'}",
             f"- HLS feed URL: {safe['hls_url'] or 'Not supplied'}",
             f"- Active by schedule: {'Yes' if safe['is_live_by_schedule'] else 'No'}",
-            f"- Active playlist test: {safe['stream_probe']['status']}",
+            f"- Starts within 2 hours: {'Yes' if safe['starts_within_2h'] else 'No'}",
+            f"- Live / preflight playlist test: {safe['stream_probe']['status']}",
             f"- Playlist confirmed (#EXTM3U): {'Yes' if safe['stream_probe']['playlist_confirmed'] else 'No / not tested'}",
             "- Rights review: required before reuse; inspect the individual DVIDS asset page.",
             "",
@@ -233,6 +245,8 @@ def main() -> int:
         "details_fetched": detail_success,
         "active_hls_probes": active_probe_count,
         "active_hls_playlists_confirmed": accessible_count,
+        "upcoming_hls_preflight_probes": preflight_probe_count,
+        "upcoming_hls_preflight_confirmed": preflight_accessible_count,
         "rights_review_required_before_reuse": True,
         "broadcasts": safe_items,
     }
@@ -241,7 +255,8 @@ def main() -> int:
     print(
         "DVIDS API: SUCCESS — "
         f"{len(safe_items)} webcast record(s); /live/get {detail_success}; "
-        f"active HLS playlist probes {active_probe_count}; confirmed {accessible_count}."
+        f"active HLS probes {active_probe_count} (confirmed {accessible_count}); "
+        f"upcoming preflight probes {preflight_probe_count} (confirmed {preflight_accessible_count})."
     )
     print(f"Report: {OUTPUT_MD}")
     print(f"JSON: {OUTPUT_JSON}")
