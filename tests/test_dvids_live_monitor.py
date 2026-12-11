@@ -77,6 +77,17 @@ class DvidsLiveMonitorTests(unittest.TestCase):
         self.assertEqual(result["status"], "not_probed_event_not_live")
         get.assert_not_called()
 
+
+    def test_preflight_checks_hls_for_event_starting_soon(self):
+        response = FakePlaylistResponse()
+        with patch.object(monitor.requests, "get", return_value=response) as get:
+            result = monitor.probe_hls_stream(
+                "https://stream.example/index.m3u8", False, preflight=True
+            )
+        self.assertEqual(result["status"], "playlist_accessible_before_start")
+        self.assertTrue(result["playlist_confirmed"])
+        self.assertEqual(get.call_args.kwargs["headers"]["Range"], "bytes=0-511")
+
     def test_non_hls_response_is_not_misreported_as_stream_success(self):
         response = FakePlaylistResponse(body=b"<html>not an HLS playlist</html>")
         with patch.object(monitor.requests, "get", return_value=response):
