@@ -16,16 +16,41 @@ RULES = [
 ]
 
 def _text(title, description=""):
-    value = re.sub(r"https?://\S+", " ", f"{title or ''} {description or ''}".lower())
+    value = re.sub(r"https?://\\S+", " ", f"{title or ''} {description or ''}".lower())
     return " " + re.sub(r"[^a-z0-9]+", " ", value).strip() + " "
 
 def classify_topic(title, description=""):
     raw = f"{title or ''} {description or ''}".lower()
     normalized = _text(title, description)
+
+    # Financial-market and macroeconomic headlines should not be mislabeled
+    # as technology merely because an AI company or AI term is also mentioned.
+    financial_signals = (
+        "stock", "stocks", "share price", "market", "inflation", "interest rate",
+        "rate hike", "federal reserve", "fed decision", "unemployment", "jobs report",
+        "payroll", "wages", "mortgage", "consumer price", "economic growth",
+    )
+    if any(re.search(r"\\b" + re.escape(term) + r"\\b", normalized) for term in financial_signals):
+        return "business", "ব্যবসা ও অর্থনীতির সাম্প্রতিক পরিবর্তন নিয়ে", "business, markets and consumer or worker impact"
+
     for category, keywords, bn, en in RULES:
         if any((key in raw if " " in key else f" {key} " in normalized) for key in keywords):
             return category, bn, en
     return "general", "যুক্তরাষ্ট্রের সাম্প্রতিক সাধারণ খবর নিয়ে", "a general US news update; verify the linked source for full details"
+
+def is_low_value_broadcast_title(title):
+    """Return a reason for skipping livestreams and routine roundup videos."""
+    text = re.sub(r"\\s+", " ", (title or "")).strip()
+    patterns = [
+        (r"^(?:live|watch live|watch: live|streaming live)\\b", "livestream or live broadcast title"),
+        (r"\\b(?:live stream|live coverage|live blog|full broadcast|full episode|full show)\\b", "full livestream/broadcast rather than a discrete news story"),
+        (r"\\b(?:abc|cbs|nbc|cnn|fox)\\s+news\\s+live\\b", "continuous news channel stream"),
+        (r"^(?:top stories (?:of the day|today)|daily news roundup|weekly news roundup|news recap)\\b", "routine roundup/recap rather than a distinct story"),
+    ]
+    for pattern, reason in patterns:
+        if re.search(pattern, text, re.IGNORECASE):
+            return reason
+    return ""
 
 def discussion_prompt(title, description=""):
     category, _, _ = classify_topic(title, description)
@@ -52,31 +77,58 @@ def _clip_words(value, limit):
     return " ".join(words[:limit]).rstrip(" ,:;-") + "…"
 
 def build_hooks_and_titles(title, description=""):
-    headline = (title or "This latest US update").strip().rstrip(".")
-    category, _, _ = classify_topic(title, description)
-    subject = _clip_words(headline, 12)
-    openers = {
-        "weather": f"{subject}: what residents need to know right now.",
-        "geopolitics": f"{subject}: what is confirmed, and what happens next?",
-        "politics": f"{subject}: the decision, the response and what comes next.",
-        "law": f"{subject}: what the court actually decided.",
-        "technology": f"{subject}: the security and real-world implications.",
-        "business": f"{subject}: what the numbers could mean for consumers.",
-        "public_safety": f"{subject}: the confirmed facts and safety implications.",
-        "transport": f"{subject}: what travelers need to know.",
-        "sports": f"{subject}: the result and why it matters.",
-        "human_interest": f"{subject}: the story behind the headline.",
-        "science": f"{subject}: what the evidence does—and does not—show.",
-        "general": f"{subject}: the confirmed facts behind the headline.",
+    """Create varied, topic-specific factual packaging drafts; never predict virality."""
+    headline = re.sub(r"\\s+", " ", (title or "This latest US update")).strip().rstrip(".")
+    category, _, _ = classify_topic(headline, description)
+    subject = _clip_words(headline, 10)
+
+    angles = {
+        "weather": ("the official forecast and alert details", "Which details in the latest forecast are confirmed?"),
+        "geopolitics": ("the confirmed development and diplomatic response", "What has each side or official source confirmed?"),
+        "politics": ("the decision, vote or official response", "What does the source say was decided?"),
+        "law": ("the court action and what the ruling says", "What did the court actually decide?"),
+        "technology": ("the technical claim and its reported impact", "What does the source actually say the technology does?"),
+        "business": ("the numbers, policy or market move", "Which verified figure matters most in this report?"),
+        "public_safety": ("the official update and confirmed safety information", "What have officials confirmed so far?"),
+        "transport": ("the travel update and reported route impact", "Which routes or services does the source identify?"),
+        "sports": ("the result and the key match detail", "What is the confirmed result or next fixture?"),
+        "human_interest": ("the people at the center of the story", "What detail best explains the people behind this headline?"),
+        "science": ("the research finding and what the evidence supports", "What did the researchers actually report?"),
+        "general": ("the specific development and confirmed details", "Which detail is directly supported by the source?"),
     }
+    angle, question = angles[category]
+
     hooks = [
-        openers[category],
-        f"What is confirmed about {subject}? Here are the details.",
-        f"Before drawing conclusions about {subject}, here is what the source reports.",
+        f"{subject}: {angle}.",
+        f"{question} Here are the source-backed details.",
+        f"What is confirmed about {subject}—and what is still unknown?",
     ]
+
+    decision_pattern = r"\\b(votes?|voted|passes|passed|signs|signed|rules|ruled|orders?|ordered|approves|approved|rejects|rejected|announces|announced)\\b"
+    number_pattern = r"(?:\\$\\s?\\d[\\d,.]*|\\b\\d+(?:\\.\\d+)?\\s?%|\\b\\d[\\d,.]*\\s?(?:million|billion|trillion))"
+    if re.search(decision_pattern, headline, re.IGNORECASE):
+        title_angle = "Decision & Official Response"
+    elif re.search(number_pattern, headline, re.IGNORECASE):
+        title_angle = "The Numbers Explained"
+    else:
+        title_angle = {
+            "weather": "Forecast & Alerts",
+            "geopolitics": "Confirmed Developments",
+            "politics": "Policy & Government",
+            "law": "What the Ruling Says",
+            "technology": "Technology Explained",
+            "business": "Markets & Economy",
+            "public_safety": "Official Safety Update",
+            "transport": "Travel Impact",
+            "sports": "Result & Next Step",
+            "human_interest": "The People Behind the Story",
+            "science": "What the Evidence Shows",
+            "general": "The Key Facts",
+        }[category]
+
     titles = [
         _clip_words(headline, 13),
-        f"What We Know About {_clip_words(headline, 10)}",
-        f"{_clip_words(headline, 11)}: What Happens Next",
+        f"{_clip_words(headline, 9)}: {title_angle}",
+        f"What the Source Confirms: {_clip_words(headline, 9)}",
     ]
     return hooks, titles
