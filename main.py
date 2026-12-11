@@ -2501,6 +2501,9 @@ def main():
 
         # ORIGINALITY GATE: generate a fresh explainer, not a read-out of RSS copy.
         # The free/limited Gemini route is optional; if unavailable, fail closed and skip.
+        from growth_quality import build_hooks_and_titles
+        candidate_hooks, _ = build_hooks_and_titles(headline, summary)
+        candidate_hook_guidance = "\n".join(f"- {hook}" for hook in candidate_hooks)
         prompt = f"""
 You are the editorial writer for Digital Orbit, a concise US news explainer channel.
 Use the following current public YouTube US-news packaging observations as FORMAT guidance only:
@@ -2510,6 +2513,10 @@ Use the following current public YouTube US-news packaging observations as FORMA
 - Guidance: {"; ".join(youtube_format_insights.get("format_guidance", []))}
 Do not copy titles, scripts, footage, thumbnails, or creator identity. Do not present view counts
 as proof a topic will go viral. Facts must come only from the publisher material below.
+Consider these story-specific hook directions generated from the headline:
+{candidate_hook_guidance}
+Treat them as optional framing ideas only. Verify every phrase against the publisher material,
+discard any angle that is not explicitly supported, and write a fresh 5-9 word opening.
 Write an ORIGINAL spoken script for a 30-45 second YouTube Short (55-80 words).
 Channel editorial mix experiment (7 days; ranking preference, never a hard quota):
 - 30% geopolitics/international conflict
