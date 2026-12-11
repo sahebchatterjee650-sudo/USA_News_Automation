@@ -2422,6 +2422,13 @@ def main():
             )
         ).strip()
 
+        # Skip continuous livestreams and routine roundups before spending time on article extraction.
+        from growth_quality import is_low_value_broadcast_title
+        broadcast_reason = is_low_value_broadcast_title(headline)
+        if broadcast_reason:
+            print("LOW-VALUE BROADCAST / RECAP SKIPPED:", headline, "|", broadcast_reason)
+            continue
+
         # RSS descriptions are often brief; use the linked publisher article text too.
         article_text = fetch_source_article_text(link)
         if article_text:
