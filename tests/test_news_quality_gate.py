@@ -56,7 +56,7 @@ class NewsQualityGateTests(unittest.TestCase):
         source = Path("main.py").read_text(encoding="utf-8")
         self.assertIn("include ONE brief, natural", source)
         self.assertIn("After the core explanation (not in the opening hook)", source)
-        self.assertIn("fact-based hook of 5-9 words", source)
+        self.assertIn("concrete 5-9 word hook", source)
 
     def test_original_narration_rejects_verbatim_source_copy(self):
         from news_quality_gate import validate_original_narration
