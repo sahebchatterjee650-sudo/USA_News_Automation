@@ -24,5 +24,5 @@ jobs:
           python-version: "3.12"
       - name: Compile all project Python modules
         run: |
-          python -m py_compile main.py weather_report.py youtube_upload.py news_quality_gate.py scheduling.py growth_automation.py growth_quality.py dvids_live_monitor.py api_health_check.py
+          python -m py_compile main.py weather_report.py youtube_upload.py news_quality_gate.py scheduling.py growth_automation.py growth_quality.py dvids_live_monitor.py api_health_check.py huggingface_image_smoke_test.py
           echo "All project Python modules passed syntax validation."
