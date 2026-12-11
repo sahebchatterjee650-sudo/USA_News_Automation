@@ -308,7 +308,7 @@ def analytics_report(channel, videos):
         "- This report does not change video visibility, publishing time, or channel settings.",
     ]
     OUT.mkdir(exist_ok=True)
-    (OUT / "02_youtube_analytics.md").write_text("\\n".join(text), encoding="utf-8")
+    (OUT / "02_youtube_analytics.md").write_text("\n".join(text), encoding="utf-8")
     print("OFFICIAL YOUTUBE ANALYTICS REPORT SAVED:", OUT / "02_youtube_analytics.md")
 
 def hook_set(title, description=""):
