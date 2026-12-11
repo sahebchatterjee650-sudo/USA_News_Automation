@@ -246,7 +246,7 @@ def analytics_report(channel, videos):
     by_country = query("views,estimatedMinutesWatched", "country", "-views", 15)
 
     def cell(value):
-        return str(value if value is not None else "").replace("|", "\\\\|").replace("\\n", " ")
+        return str(value if value is not None else "").replace("|", "\\\\|").replace("\n", " ")
 
     def table_block(result):
         headers = result.get("columnHeaders", [])
@@ -256,7 +256,7 @@ def analytics_report(channel, videos):
             return "No Analytics rows returned for this period."
         output = ["| " + " | ".join(names) + " |", "|" + "|".join(["---"] * len(names)) + "|"]
         output.extend("| " + " | ".join(cell(v) for v in row) + " |" for row in rows)
-        return "\\n".join(output)
+        return "\n".join(output)
 
     def video_table_block(result):
         headers = result.get("columnHeaders", [])
@@ -279,7 +279,7 @@ def analytics_report(channel, videos):
             metrics = [cell(row[i]) for i in metric_indexes]
             watch_link = f"[Open](https://www.youtube.com/watch?v={video_id})"
             output.append("| " + " | ".join([title, cell(video_id)] + metrics + [watch_link]) + " |")
-        return "\\n".join(output)
+        return "\n".join(output)
 
     text = [
         "# Digital Orbit — Official YouTube Analytics",
