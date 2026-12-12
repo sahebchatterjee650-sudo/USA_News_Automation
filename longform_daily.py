@@ -11,7 +11,7 @@ MIN_SEC=int(os.getenv("LONGFORM_MIN_SECONDS","360"))
 MAX_SEC=int(os.getenv("LONGFORM_MAX_SECONDS","600"))
 
 def log(*x): print("[LONGFORM]",*x,flush=True)
-def clean(x): return re.sub(r"\\s+"," ",re.sub(r"<[^>]+>"," ",str(x or ""))).strip()
+def clean(x): return re.sub(r"\s+"," ",re.sub(r"<[^>]+>"," ",str(x or ""))).strip()
 def gemini(prompt):
     try:
         from google import genai
@@ -85,18 +85,39 @@ def render(source,item,clips,narration):
     audio=OUT/f"{source}_{slug}.mp3"; final=OUT/f"{source}_{slug}.mp4"; voice(narration,audio)
     sec=duration(audio)
     if not MIN_SEC<=sec<=MAX_SEC: raise ValueError(f"voice duration {sec:.1f}s outside target")
+    words=narration.split(); groups=[" ".join(words[i:i+10]) for i in range(0,len(words),10)]
+    def ts(value):
+        ms=int(value*1000); h,ms=divmod(ms,3600000); m,ms=divmod(ms,60000); s,ms=divmod(ms,1000)
+        return f"{h:02}:{m:02}:{s:02},{ms:03}"
+    srt=OUT/f"{source}_{slug}.srt"; rows=[]; cursor=0; total=max(1,len(words))
+    for n,group in enumerate(groups,1):
+        start=sec*cursor/total; cursor+=len(group.split()); end=sec*cursor/total
+        rows.extend([str(n),f"{ts(start)} --> {ts(end)}",group,""])
+    srt.write_text("\\n".join(rows),encoding="utf-8")
     parts=[]
     for i,clip in enumerate(clips):
         part=OUT/f"{source}_{slug}_part{i}.mp4"; span=sec/len(clips)
         subprocess.run(["ffmpeg","-y","-stream_loop","-1","-i",str(clip),"-t",str(span),"-vf","scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=25","-an","-c:v","libx264","-preset","veryfast","-crf","24",str(part)],check=True,capture_output=True,timeout=600); parts.append(part)
     concat=OUT/f"{source}_{slug}_concat.txt"; concat.write_text("\n".join("file '"+p.resolve().as_posix()+"'" for p in parts)+"\n")
-    subprocess.run(["ffmpeg","-y","-f","concat","-safe","0","-i",str(concat),"-i",str(audio),"-map","0:v","-map","1:a","-t",str(sec),"-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","160k","-pix_fmt","yuv420p","-movflags","+faststart",str(final)],check=True,capture_output=True,timeout=900)
+    subprocess.run(["ffmpeg","-y","-f","concat","-safe","0","-i",str(concat),"-i",str(audio),"-vf",f"subtitles='{srt.resolve().as_posix()}':force_style='FontName=DejaVu Sans,FontSize=22,Outline=2,Shadow=1,Alignment=2,MarginV=38'","-map","0:v","-map","1:a","-t",str(sec),"-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","160k","-pix_fmt","yuv420p","-movflags","+faststart",str(final)],check=True,capture_output=True,timeout=900)
     return final
+def terms(value):
+    stop={"the","and","for","with","from","this","that","into","over","after","before","your","you","are","was","were","has","have","news","video","official"}
+    return {w for w in re.findall(r"[a-z0-9]{3,}",(value or "").lower()) if w not in stop}
 def create(source,items,offset):
     candidates=[x for x in items if x["source"]==source and len(x["description"].split())>25]
     candidates.sort(key=lambda x:x.get("date",""),reverse=True)
     if not candidates: log(source,"no factual source item"); return None
     item=candidates[0]
+    topic=terms(item["title"]+" "+item["description"][:700])
+    relevant=[]
+    for candidate in candidates:
+        words=terms(candidate["title"]+" "+candidate["description"][:500])
+        overlap=len(topic & words)/max(1,len(topic))
+        if candidate["id"]==item["id"] or overlap>=0.22:
+            relevant.append(candidate)
+    candidates=relevant[:8]
+    if len(candidates)<1: log(source,"no topic-matched footage"); return None
     prompt=f"""Write an original 6-10 minute English YouTube documentary narration (850-1000 words) for Digital Orbit using ONLY the official source details below. Explain context, confirmed facts, what footage depicts, why it matters, limitations and conclusion. No invented facts, quotes, dates, numbers or mission status. Identify archival footage accurately. No filler. Brief subscribe invitation near end. Return narration only or SKIP_STORY. TITLE: {item['title']} SOURCE: {item.get('url','')} DETAILS: {item['description'][:3500]}"""
     narration=gemini(prompt)
     if not narration: log(source,"no sufficiently long Gemini script; safely skipped"); return None
