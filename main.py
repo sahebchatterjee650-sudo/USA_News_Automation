@@ -259,8 +259,7 @@ def fetch_multi_source_news():
     headers = {"User-Agent": "Mozilla/5.0 (compatible; DigitalOrbitNewsBot/1.2)"}
     for source_name, feed_url in RSS_FEEDS:
         try:
-            response = requests.get(feed_url, headers=headers, timeout=15)
-            response.raise_for_status()
+            response = request_with_backoff(feed_url, headers=headers, timeout=18, attempts=3)
             parsed = feedparser.parse(response.content)
             source_entries = parsed.entries or []
             print("RSS source:", source_name, "| stories:", len(source_entries))
@@ -650,17 +649,63 @@ def save_growth_priority_report(entries):
     print("EDITORIAL GROWTH REPORT SAVED:", report)
 
 
+_ARTICLE_TEXT_CACHE = {}
+
+def request_with_backoff(url, *, headers=None, timeout=15, attempts=3):
+    """Retry temporary publisher throttling/outages without hammering the source."""
+    last_error = None
+    for attempt in range(max(1, attempts)):
+        try:
+            response = requests.get(url, headers=headers, timeout=timeout)
+            if response.status_code not in (429, 500, 502, 503, 504):
+                response.raise_for_status()
+                return response
+            last_error = requests.HTTPError(
+                f"HTTP {response.status_code} for {url}",
+                response=response
+            )
+            if attempt == attempts - 1:
+                break
+            retry_after = response.headers.get("Retry-After", "").strip()
+            try:
+                wait_seconds = min(12, max(1, int(retry_after)))
+            except (TypeError, ValueError):
+                wait_seconds = min(8, 2 ** (attempt + 1))
+            print(
+                "Temporary source HTTP error:",
+                response.status_code,
+                "| retrying in",
+                wait_seconds,
+                "seconds"
+            )
+            time.sleep(wait_seconds)
+        except requests.RequestException as error:
+            last_error = error
+            status = getattr(getattr(error, "response", None), "status_code", None)
+            retryable = status in (429, 500, 502, 503, 504) or isinstance(
+                error, (requests.Timeout, requests.ConnectionError)
+            )
+            if not retryable or attempt == attempts - 1:
+                break
+            wait_seconds = min(8, 2 ** (attempt + 1))
+            print("Temporary source connection error; retrying in", wait_seconds, "seconds.")
+            time.sleep(wait_seconds)
+    raise last_error or RuntimeError("Source request failed")
+
+
 def fetch_source_article_text(url):
-    """Fetch readable publisher paragraphs; never invent or infer missing facts."""
+    """Fetch readable publisher paragraphs with bounded retry and per-run caching."""
     if not url:
         return ""
+    if url in _ARTICLE_TEXT_CACHE:
+        print("Article text cache hit; skipping repeat publisher request.")
+        return _ARTICLE_TEXT_CACHE[url]
+    headers = {
+        "User-Agent": "Mozilla/5.0 (compatible; DigitalOrbitNewsBot/1.3)",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    }
     try:
-        response = requests.get(
-            url,
-            headers={"User-Agent": "Mozilla/5.0 (compatible; DigitalOrbitNewsBot/1.0)"},
-            timeout=12
-        )
-        response.raise_for_status()
+        response = request_with_backoff(url, headers=headers, timeout=18, attempts=3)
         page = response.text
         page = re.sub(r"(?is)<(script|style|nav|footer|header|aside)\b[^>]*>.*?</\1>", " ", page)
         paragraphs = re.findall(r"(?is)<p\b[^>]*>(.*?)</p>", page)
@@ -670,9 +715,14 @@ def fetch_source_article_text(url):
             value = re.sub(r"\s+", " ", value).strip()
             if len(value.split()) >= 8:
                 cleaned.append(value)
-        return " ".join(" ".join(cleaned).split()[:220])
+        article_text = " ".join(" ".join(cleaned).split()[:220])
+        _ARTICLE_TEXT_CACHE[url] = article_text
+        return article_text
     except Exception as error:
-        print("Source article fetch unavailable:", str(error)[:180])
+        # RSS title/description remain available to the editorial quality gates.
+        # A failed article page must not abort the batch or trigger an unsafe bypass.
+        print("Source article fetch unavailable after bounded retries; using RSS material:", str(error)[:220])
+        _ARTICLE_TEXT_CACHE[url] = ""
         return ""
 
 
