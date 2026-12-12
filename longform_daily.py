@@ -1,0 +1,129 @@
+import os, re, json, time, asyncio, subprocess
+from pathlib import Path
+from datetime import datetime, timedelta, timezone
+import requests, edge_tts
+
+OUT=Path("longform_output"); OUT.mkdir(exist_ok=True)
+NASA="https://images-api.nasa.gov"; DVIDS="https://api.dvidshub.net"
+UA="DigitalOrbitLongform/1.0"
+MAX_MB=int(os.getenv("LONGFORM_MAX_DOWNLOAD_MB","400"))
+MIN_SEC=int(os.getenv("LONGFORM_MIN_SECONDS","360"))
+MAX_SEC=int(os.getenv("LONGFORM_MAX_SECONDS","600"))
+
+def log(*x): print("[LONGFORM]",*x,flush=True)
+def clean(x): return re.sub(r"\\s+"," ",re.sub(r"<[^>]+>"," ",str(x or ""))).strip()
+def gemini(prompt):
+    try:
+        from google import genai
+        from google.genai import types
+    except Exception: return ""
+    for name in ("GOOGLE_API_KEY_1","GOOGLE_API_KEY_2","GOOGLE_API_KEY_3","GOOGLE_API_KEY"):
+        key=os.getenv(name,"").strip()
+        if not key: continue
+        try:
+            c=genai.Client(api_key=key,http_options=types.HttpOptions(timeout=90000))
+            t=(c.models.generate_content(model=os.getenv("GEMINI_MODEL","gemini-3.8-flash"),contents=prompt).text or "").strip()
+            if len(t.split())>650 and "SKIP_STORY" not in t: return t
+        except Exception as e: log("Gemini:",type(e).__name__,str(e)[:160])
+    return ""
+def get_nasa():
+    out=[]; seen=set()
+    for q in ["NASA Artemis mission rocket spacecraft","NASA space telescope discovery","NASA International Space Station science"]:
+        try:
+            j=requests.get(NASA+"/search",params={"q":q,"media_type":"video","page_size":20},timeout=25).json()
+            for it in j.get("collection",{}).get("items",[]):
+                d=(it.get("data") or [{}])[0]; nid=d.get("nasa_id")
+                if not nid or nid in seen or not it.get("href"): continue
+                seen.add(nid); out.append({"source":"NASA","id":nid,"title":clean(d.get("title")),"description":clean(d.get("description"))[:4000],"manifest":it["href"],"url":"https://images.nasa.gov/details/"+nid,"date":d.get("date_created","")})
+        except Exception as e: log("NASA search:",type(e).__name__,str(e)[:140])
+    return out
+def get_dvids():
+    key=os.getenv("DVIDS_API_KEY","").strip()
+    if not key: log("DVIDS_API_KEY missing"); return []
+    out=[]; seen=set()
+    for q in ["US Space Force satellite space technology","US military aircraft training operations"]:
+        try:
+            j=requests.get(DVIDS+"/search",params={"api_key":key,"q":q,"type":"video","max_results":30,"sort":"publishdate","sortdir":"desc","short_description_length":300},timeout=25).json()
+            for x in j.get("results",[]):
+                aid=str(x.get("id",""))
+                if not aid.startswith("video:") or aid in seen: continue
+                seen.add(aid); out.append({"source":"DVIDS","id":aid,"title":clean(x.get("title")),"description":clean(x.get("short_description"))[:4000],"url":x.get("url",""),"date":x.get("date_published",""),"credit":x.get("credit","")})
+        except Exception as e: log("DVIDS search:",type(e).__name__,str(e)[:140])
+    return out
+def video_url(item):
+    if item["source"]=="NASA":
+        j=requests.get(item["manifest"],timeout=30).json()
+        urls=[u for u in j if isinstance(u,str) and u.lower().split("?")[0].endswith(".mp4")]
+        urls.sort(key=lambda u:(0 if re.search(r"~(720|1080)p",u,re.I) else 1,len(u)))
+        return urls[0] if urls else ""
+    key=os.getenv("DVIDS_API_KEY","")
+    j=requests.get(DVIDS+"/asset",params={"api_key":key,"id":item["id"]},timeout=30).json()
+    details=j.get("results") or {}; item["credit"]=details.get("credit") or item.get("credit") or "Credit not listed"
+    files=details.get("files") or []; opts=[]
+    for f in files:
+        if isinstance(f,dict):
+            u=f.get("src") or f.get("url") or ""
+            if u.startswith("https://") and ".mp4" in u.lower() and int(f.get("size") or 0)<=MAX_MB*1024*1024: opts.append((int(f.get("height") or 0),u))
+    opts.sort(reverse=True); return opts[0][1] if opts else ""
+def fetch_clip(item,path):
+    u=video_url(item)
+    if not u: return False
+    r=requests.get(u,stream=True,timeout=(15,90)); r.raise_for_status(); n=0
+    with path.open("wb") as f:
+        for b in r.iter_content(512*1024):
+            if not b: continue
+            n+=len(b)
+            if n>MAX_MB*1024*1024: path.unlink(missing_ok=True); return False
+            f.write(b)
+    return n>200000
+def duration(path):
+    p=subprocess.run(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(path)],capture_output=True,text=True,timeout=30)
+    return float(p.stdout.strip()) if p.returncode==0 and p.stdout.strip() else 0
+def voice(text,path): asyncio.run(edge_tts.Communicate(text,"en-US-AndrewNeural").save(str(path)))
+def render(source,item,clips,narration):
+    slug=re.sub(r"[^a-z0-9]+","_",item["title"].lower())[:50].strip("_")
+    audio=OUT/f"{source}_{slug}.mp3"; final=OUT/f"{source}_{slug}.mp4"; voice(narration,audio)
+    sec=duration(audio)
+    if not MIN_SEC<=sec<=MAX_SEC: raise ValueError(f"voice duration {sec:.1f}s outside target")
+    parts=[]
+    for i,clip in enumerate(clips):
+        part=OUT/f"{source}_{slug}_part{i}.mp4"; span=sec/len(clips)
+        subprocess.run(["ffmpeg","-y","-stream_loop","-1","-i",str(clip),"-t",str(span),"-vf","scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=25","-an","-c:v","libx264","-preset","veryfast","-crf","24",str(part)],check=True,capture_output=True,timeout=600); parts.append(part)
+    concat=OUT/f"{source}_{slug}_concat.txt"; concat.write_text("\n".join("file '"+p.resolve().as_posix()+"'" for p in parts)+"\n")
+    subprocess.run(["ffmpeg","-y","-f","concat","-safe","0","-i",str(concat),"-i",str(audio),"-map","0:v","-map","1:a","-t",str(sec),"-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","160k","-pix_fmt","yuv420p","-movflags","+faststart",str(final)],check=True,capture_output=True,timeout=900)
+    return final
+def create(source,items,offset):
+    candidates=[x for x in items if x["source"]==source and len(x["description"].split())>25]
+    candidates.sort(key=lambda x:x.get("date",""),reverse=True)
+    if not candidates: log(source,"no factual source item"); return None
+    item=candidates[0]
+    prompt=f"""Write an original 6-10 minute English YouTube documentary narration (850-1000 words) for Digital Orbit using ONLY the official source details below. Explain context, confirmed facts, what footage depicts, why it matters, limitations and conclusion. No invented facts, quotes, dates, numbers or mission status. Identify archival footage accurately. No filler. Brief subscribe invitation near end. Return narration only or SKIP_STORY. TITLE: {item['title']} SOURCE: {item.get('url','')} DETAILS: {item['description'][:3500]}"""
+    narration=gemini(prompt)
+    if not narration: log(source,"no sufficiently long Gemini script; safely skipped"); return None
+    clips=[]; used=[]
+    for n,c in enumerate(candidates[:8]):
+        try:
+            p=OUT/f"{source.lower()}_clip_{offset}_{len(clips)}.mp4"
+            if fetch_clip(c,p) and duration(p)>8: clips.append(p); used.append(c)
+            if len(clips)>=4: break
+        except Exception as e: log(source,"clip rejected",type(e).__name__,str(e)[:120])
+    if not clips: log(source,"no usable video assets"); return None
+    video=render(source,item,clips,narration)
+    sources=[{"title":x["title"],"url":x.get("url",""),"credit":x.get("credit","")} for x in used]
+    desc=item["title"]+"\n\nDigital Orbit original explainer based on official "+source+" source material.\n\nFootage sources:\n"+"\n".join(f"- {x['title']} | {x['url']} | {x['credit']}" for x in sources)
+    (video.with_suffix(".json")).write_text(json.dumps({"source":source,"title":item["title"],"description":desc,"assets":sources},indent=2))
+    if os.getenv("LONGFORM_UPLOAD_ENABLED","false").lower()=="true":
+        from youtube_upload import upload_long_video
+        log("Upload result",upload_long_video(video,item["title"],desc,item.get("url",""),"28" if source=="NASA" else "25",offset))
+    log(source,"rendered",video); return str(video)
+def main():
+    for x in ("ffmpeg","ffprobe"): subprocess.run([x,"-version"],check=True,capture_output=True)
+    nasa=get_nasa(); dvids=get_dvids(); results=[]
+    for i,(s,items) in enumerate((("NASA",nasa),("DVIDS",dvids))):
+        try:
+            x=create(s,items,i*30)
+            if x: results.append(x)
+        except Exception as e: log(s,"pipeline safely failed",type(e).__name__,str(e)[:220])
+    (OUT/"daily_report.json").write_text(json.dumps({"date_utc":datetime.now(timezone.utc).isoformat(),"videos":results,"target":"1 NASA + 1 DVIDS long-form video"},indent=2))
+    log("Finished:",len(results),"of 2 target videos.")
+if __name__=="__main__": main()
