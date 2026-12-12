@@ -302,7 +302,7 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
             result = {
                 "video_id": video_id,
                 "url": f"https://www.youtube.com/shorts/{video_id}",
-                "publish_at_eastern": "IMMEDIATE" if publish_immediately else publish_at.isoformat()
+                "publish_at_eastern": publish_at.astimezone(ET).isoformat()
             }
             print("YOUTUBE SCHEDULED:", json.dumps(result))
             return result
