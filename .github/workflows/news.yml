@@ -48,7 +48,13 @@ jobs:
 
           if [ "$RUN" != "true" ]; then
             echo "RUN_BATCH=false" >> "$GITHUB_ENV"
-            echo "Outside active US Eastern schedule; skipping."
+            echo "::warning::Scheduled trigger arrived outside the active US Eastern window; production batch skipped."
+            {
+              echo "### Digital Orbit: Scheduled batch skipped"
+              echo "- Reason: the scheduled trigger reached the runner outside 09:00-21:00 US Eastern."
+              echo "- US Eastern hour at runner start: $ET_HOUR"
+              echo "- No scripts, videos, or YouTube uploads were attempted."
+            } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
