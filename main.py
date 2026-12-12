@@ -1395,6 +1395,219 @@ def save_image_attributions():
 
 
 
+
+
+# =========================================================
+# DVIDS VIDEO FOOTAGE — MATCHED SEARCH + RIGHTS GATE
+# =========================================================
+
+DVIDS_VIDEO_CLIPS = {}
+DVIDS_CANDIDATES = []
+DVIDS_API_BASE = "https://api.dvidshub.net"
+DVIDS_AUTO_USE_APPROVED = os.getenv("DVIDS_AUTO_USE_APPROVED", "false").lower() in ("1", "true", "yes")
+DVIDS_MAX_DOWNLOAD_BYTES = int(os.getenv("DVIDS_MAX_DOWNLOAD_MB", "35")) * 1024 * 1024
+
+
+def _dvids_terms(text):
+    stop = {
+        "the", "and", "for", "with", "from", "that", "this", "after", "before",
+        "about", "into", "over", "says", "said", "will", "have", "has", "was",
+        "were", "are", "its", "their", "they", "what", "when", "where", "how",
+        "why", "news", "update", "latest", "today", "official", "video"
+    }
+    return {
+        word.lower() for word in re.findall(r"[A-Za-z0-9]{3,}", text or "")
+        if word.lower() not in stop
+    }
+
+
+def fetch_dvids_video_for_story(headline, summary, index):
+    """
+    Find a relevant DVIDS video. Automatic reuse is OFF until the channel owner
+    has reviewed the asset-level rights and enabled DVIDS_AUTO_USE_APPROVED.
+    Never downloads HLS/live streams; only published MP4 assets are considered.
+    """
+    api_key = os.getenv("DVIDS_API_KEY", "").strip()
+    if not api_key:
+        print("DVIDS video search skipped: DVIDS_API_KEY not passed to main workflow.")
+        return None
+
+    terms = _dvids_terms(headline)
+    if not terms:
+        print("DVIDS video search skipped: no useful headline terms.")
+        return None
+
+    query = " ".join(list(sorted(terms))[:7])
+    headers = {"Accept": "application/json", "User-Agent": "DigitalOrbit-DVIDS-Video/1.0"}
+    try:
+        response = requests.get(
+            f"{DVIDS_API_BASE}/search",
+            params={
+                "api_key": api_key, "q": query, "type": "video",
+                "max_results": 12, "sort": "publishdate", "sortdir": "desc",
+                "short_description_length": 220
+            },
+            headers=headers, timeout=(10, 25)
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if payload.get("errors"):
+            raise ValueError("DVIDS search returned an API error.")
+        results = payload.get("results") or []
+    except Exception as error:
+        print("DVIDS video search unavailable:", type(error).__name__, str(error)[:180])
+        return None
+
+    story_terms = _dvids_terms(headline + " " + (summary or "")[:1200])
+    ranked = []
+    for item in results:
+        if not isinstance(item, dict) or item.get("type") != "video":
+            continue
+        asset_terms = _dvids_terms(
+            str(item.get("title", "")) + " " +
+            str(item.get("short_description", "")) + " " +
+            str(item.get("keywords", ""))
+        )
+        if not asset_terms:
+            continue
+        overlap = len(story_terms & asset_terms) / max(1, len(story_terms))
+        title_overlap = len(_dvids_terms(item.get("title", "")) & story_terms)
+        score = overlap + min(title_overlap, 3) * 0.06
+        if score >= 0.18:
+            ranked.append((score, item))
+    ranked.sort(key=lambda row: row[0], reverse=True)
+
+    if not ranked:
+        print("DVIDS video search: no sufficiently relevant video match; using existing visual sources.")
+        return None
+
+    score, candidate = ranked[0]
+    candidate_id = str(candidate.get("id") or "")
+    candidate_report = {
+        "story_headline": headline,
+        "dvids_id": candidate_id,
+        "title": candidate.get("title", ""),
+        "description": candidate.get("short_description", ""),
+        "url": candidate.get("url", ""),
+        "branch": candidate.get("branch", ""),
+        "unit_name": candidate.get("unit_name", ""),
+        "credit": candidate.get("credit", ""),
+        "published": candidate.get("date_published") or candidate.get("publishdate", ""),
+        "match_score": round(score, 3),
+        "rights_review_required": True,
+        "auto_use_enabled": DVIDS_AUTO_USE_APPROVED,
+        "status": "candidate_only"
+    }
+    DVIDS_CANDIDATES.append(candidate_report)
+    print("DVIDS relevant video candidate:", candidate_id, candidate.get("title", "")[:120],
+          "| match:", round(score, 3))
+
+    # DVIDS public-use notice warns that individual assets may contain third-party
+    # rights. Require the owner to review the exact asset before monetized reuse.
+    if not DVIDS_AUTO_USE_APPROVED:
+        print("DVIDS candidate NOT used: set DVIDS_AUTO_USE_APPROVED=true only after asset rights review.")
+        return None
+
+    if not candidate_id.startswith("video:"):
+        print("DVIDS candidate rejected: invalid video asset ID.")
+        return None
+
+    try:
+        detail_response = requests.get(
+            f"{DVIDS_API_BASE}/asset",
+            params={"api_key": api_key, "id": candidate_id},
+            headers=headers, timeout=(10, 25)
+        )
+        detail_response.raise_for_status()
+        details = (detail_response.json().get("results") or {})
+        files = details.get("files") or []
+        mp4s = [
+            f for f in files if isinstance(f, dict)
+            and str(f.get("type", "")).lower() == "video/mp4"
+            and str(f.get("src", "")).startswith("https://")
+        ]
+        # Prefer a compact HD source, but cap size to protect GitHub runner time/storage.
+        mp4s = [f for f in mp4s if int(f.get("size") or 0) <= DVIDS_MAX_DOWNLOAD_BYTES]
+        mp4s.sort(key=lambda f: (int(f.get("height") or 0), int(f.get("bitrate") or 0)), reverse=True)
+        if not mp4s:
+            print("DVIDS asset has no suitable MP4 under configured size cap.")
+            return None
+
+        source = mp4s[0]["src"]
+        video_response = requests.get(source, headers=headers, stream=True, timeout=(15, 90))
+        video_response.raise_for_status()
+        target = VIDEO_DIR / f"dvids_footage_{index:02}.mp4"
+        total = 0
+        with target.open("wb") as output:
+            for chunk in video_response.iter_content(chunk_size=1024 * 256):
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > DVIDS_MAX_DOWNLOAD_BYTES:
+                    raise ValueError("DVIDS MP4 exceeded configured download size cap.")
+                output.write(chunk)
+        video_response.close()
+        if total < 100000:
+            target.unlink(missing_ok=True)
+            raise ValueError("DVIDS MP4 download was unexpectedly small.")
+        probe = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", str(target)],
+            capture_output=True, text=True, timeout=25
+        )
+        clip_duration = float(probe.stdout.strip()) if probe.returncode == 0 and probe.stdout.strip() else 0
+        if clip_duration < 5:
+            target.unlink(missing_ok=True)
+            raise ValueError("DVIDS MP4 duration is too short or unreadable.")
+
+        credit = details.get("credit") or candidate.get("credit") or "Credit not supplied"
+        if isinstance(credit, list):
+            credit = ", ".join(
+                " ".join(str(x.get(k, "")).strip() for k in ("rank", "name")).strip()
+                for x in credit if isinstance(x, dict)
+            ) or "Credit not supplied"
+        report = {
+            **candidate_report,
+            "title": details.get("title") or candidate_report["title"],
+            "url": details.get("url") or candidate_report["url"],
+            "credit": credit,
+            "unit_name": details.get("unit_name") or candidate_report["unit_name"],
+            "downloaded_file": target.name,
+            "duration_seconds": round(clip_duration, 2),
+            "rights_review_required": True,
+            "status": "downloaded_after_owner_approval"
+        }
+        DVIDS_CANDIDATES[-1] = report
+        DVIDS_VIDEO_CLIPS[index] = target
+        (VIDEO_DIR / "dvids_footage_attributions.txt").write_text(
+            "DVIDS footage attribution and review record\\n"
+            f"Asset: {report['title']}\\n"
+            f"Credit: {credit}\\n"
+            f"Unit: {report['unit_name']}\\n"
+            f"Asset page: {report['url']}\\n"
+            "Required notice: The appearance of U.S. Department of War (DoW) visual "
+            "information does not imply or constitute DoW endorsement.\\n"
+            "Review the individual asset for third-party rights and distinctive "
+            "military marks before commercial publication.\\n",
+            encoding="utf-8"
+        )
+        print("DVIDS MP4 downloaded for moving-footage render:", target, "| bytes:", total)
+        return target
+    except Exception as error:
+        print("DVIDS video asset rejected; retaining existing visual fallback:",
+              type(error).__name__, str(error)[:220])
+        return None
+
+
+def save_dvids_candidate_report():
+    if DVIDS_CANDIDATES:
+        (VIDEO_DIR / "dvids_video_candidates.json").write_text(
+            json.dumps(DVIDS_CANDIDATES, ensure_ascii=False, indent=2),
+            encoding="utf-8"
+        )
+        print("DVIDS video candidate report saved.")
+
+
 # =========================================================
 # DIGITAL ORBIT VIDEO BACKGROUND
 # =========================================================
@@ -2088,18 +2301,33 @@ def make_video(headline, script, index, news_image=None, summary=""):
     print("Story slideshow slides:", len(visuals), "Thumbnail:", thumbnail_path)
 
     ass = filter_path(ass_path)
-    video_filter = (
-        "scale=1080:1920:force_original_aspect_ratio=increase,"
-        "crop=1080:1920,setsar=1,"
-        "zoompan=z='1+0.035*(0.5-0.5*cos(PI*on/100))':"
-        "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-        f"d={max(1, round(duration * 25 / max(1, len(visuals))))}:s=1080x1920:fps=25,"
-        "eq=contrast=1.045:saturation=1.08:brightness=-0.008,"
-        "unsharp=5:5:0.35:3:3:0.15,vignette=PI/5,"
-        f"ass=filename='{ass}':fontsdir='/usr/share/fonts/truetype/dejavu',"
-        "fade=t=in:st=0:d=0.35,"
-        f"fade=t=out:st={max(0, duration - 0.45):.3f}:d=0.45"
-    )
+    dvids_clip = DVIDS_VIDEO_CLIPS.get(index)
+    if dvids_clip and Path(dvids_clip).exists():
+        # Real moving footage replaces the still-image slideshow; captions and
+        # broadcast graphics remain layered on top.
+        video_filter = (
+            "scale=1080:1920:force_original_aspect_ratio=increase,"
+            "crop=1080:1920,setsar=1,fps=25,"
+            "eq=contrast=1.045:saturation=1.08:brightness=-0.008,"
+            "unsharp=5:5:0.35:3:3:0.15,vignette=PI/5,"
+            f"ass=filename='{ass}':fontsdir='/usr/share/fonts/truetype/dejavu',"
+            "fade=t=in:st=0:d=0.35,"
+            f"fade=t=out:st={max(0, duration - 0.45):.3f}:d=0.45"
+        )
+        print("VIDEO VISUAL SOURCE: DVIDS real moving footage.")
+    else:
+        video_filter = (
+            "scale=1080:1920:force_original_aspect_ratio=increase,"
+            "crop=1080:1920,setsar=1,"
+            "zoompan=z='1+0.035*(0.5-0.5*cos(PI*on/100))':"
+            "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+            f"d={max(1, round(duration * 25 / max(1, len(visuals))))}:s=1080x1920:fps=25,"
+            "eq=contrast=1.045:saturation=1.08:brightness=-0.008,"
+            "unsharp=5:5:0.35:3:3:0.15,vignette=PI/5,"
+            f"ass=filename='{ass}':fontsdir='/usr/share/fonts/truetype/dejavu',"
+            "fade=t=in:st=0:d=0.35,"
+            f"fade=t=out:st={max(0, duration - 0.45):.3f}:d=0.45"
+        )
     lower_third_filter = (
         "drawbox=x='-w+min(t/0.45\\,1)*w':y=1310:w=1080:h=110:"
         "color=0xBE162D@1:t=fill,"
@@ -2140,9 +2368,14 @@ def make_video(headline, script, index, news_image=None, summary=""):
     audio_filter = "highpass=f=75,loudnorm=I=-16:TP=-1.5:LRA=11"
 
     try:
-        run_command([
-            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_path),
-            "-i", str(audio_path), "-vf", video_filter, "-af", audio_filter,
+        if dvids_clip and Path(dvids_clip).exists():
+            ffmpeg_inputs = ["ffmpeg", "-y", "-stream_loop", "-1", "-i", str(dvids_clip),
+                             "-i", str(audio_path)]
+        else:
+            ffmpeg_inputs = ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_path),
+                             "-i", str(audio_path)]
+        run_command(ffmpeg_inputs + [
+            "-vf", video_filter, "-af", audio_filter,
             "-t", str(duration), "-c:v", "libx264", "-preset", "medium", "-crf", "21",
             "-pix_fmt", "yuv420p", "-r", "25", "-c:a", "aac", "-b:a", "160k",
             "-shortest", "-movflags", "+faststart", str(video_path)
@@ -2616,6 +2849,9 @@ PUBLISHER MATERIAL:
         # Generate visuals only for stories that passed factual/script checks.
         next_index = video_count + 1
         news_image = get_news_image(headline, summary, next_index)
+        # Search for real DVIDS footage matched to this exact story. Asset-level
+        # rights review is required before automatic commercial reuse is enabled.
+        fetch_dvids_video_for_story(headline, summary, next_index)
         if news_image is None:
             print("STORY SKIPPED: both AI visual and local artwork failed:", headline)
             continue
@@ -2806,6 +3042,7 @@ PUBLISHER MATERIAL:
         )
     create_daily_top3_assets(created_stories)
     save_image_attributions()
+    save_dvids_candidate_report()
 
     print("===================================")
     print("BATCH FINISHED")
