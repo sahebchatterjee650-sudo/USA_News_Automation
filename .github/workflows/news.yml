@@ -3,11 +3,15 @@ name: USA News Automation
 
 on:
   workflow_dispatch:
-
-  # One UTC cron covers both US Eastern DST offsets without duplicate runs.
-  # The ET-hour gate below keeps production active from 09:00 through 21:00 ET.
-  schedule:
-    - cron: '17 13-23,0-2 * * *'
+    inputs:
+      trigger_source:
+        description: "Use external only for cron-job.org; leave manual for a human test."
+        required: false
+        type: choice
+        options:
+          - manual
+          - external
+        default: manual
 
 permissions:
   contents: read
@@ -32,26 +36,27 @@ jobs:
 
       - name: Set hourly US Eastern configuration
         env:
-          SCHEDULE_TIME: ${{ github.event.schedule }}
+          EVENT_NAME: ${{ github.event_name }}
+          TRIGGER_SOURCE: ${{ github.event.inputs.trigger_source || 'manual' }}
         run: |
           ET_HOUR=$(TZ=America/New_York date +%H)
           RUN=true
 
-          if [ -n "$SCHEDULE_TIME" ]; then
-            echo "Scheduled production run; checking US Eastern hour."
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$TRIGGER_SOURCE" = "external" ]; then
+            echo "External cron-job.org production trigger; checking US Eastern hour."
             if [ "$ET_HOUR" -lt 9 ] || [ "$ET_HOUR" -gt 21 ]; then
               RUN=false
             fi
           else
-            echo "Manual test run detected."
+            echo "Manual test run detected; production time gate is not applied."
           fi
 
           if [ "$RUN" != "true" ]; then
             echo "RUN_BATCH=false" >> "$GITHUB_ENV"
             echo "::warning::Scheduled trigger arrived outside the active US Eastern window; production batch skipped."
             {
-              echo "### Digital Orbit: Scheduled batch skipped"
-              echo "- Reason: the scheduled trigger reached the runner outside 09:00-21:00 US Eastern."
+              echo "### Digital Orbit: External batch skipped"
+              echo "- Reason: the external trigger reached the runner outside 09:00-21:00 US Eastern."
               echo "- US Eastern hour at runner start: $ET_HOUR"
               echo "- No scripts, videos, or YouTube uploads were attempted."
             } >> "$GITHUB_STEP_SUMMARY"
