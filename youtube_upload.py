@@ -313,3 +313,42 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
                 time.sleep(attempt * 10)
 
     raise RuntimeError(f"YouTube upload failed after 3 attempts: {last_error}")
+
+def upload_long_video(video_path, headline, description, source_url="", category_id="25", publish_offset_minutes=0):
+    """Upload a long-form video privately and schedule it for public release."""
+    path = Path(video_path)
+    if not path.exists() or path.stat().st_size < 1_000_000:
+        raise RuntimeError(f"Long-form video missing or too small: {path}")
+    youtube = get_youtube_service()
+    now = datetime.now(ET)
+    publish_at = (now + timedelta(hours=2)).replace(minute=0, second=0, microsecond=0)
+    if publish_at <= now + timedelta(minutes=30):
+        publish_at += timedelta(hours=1)
+    publish_at += timedelta(minutes=int(publish_offset_minutes))
+    title = " ".join((headline or "Digital Orbit Documentary").split()).strip()[:95]
+    body = {
+        "snippet": {"title": title, "description": (description or "")[:4900],
+                    "categoryId": str(category_id),
+                    "tags": ["Digital Orbit", "NASA", "DVIDS", "Space", "Science", "Documentary"]},
+        "status": {"privacyStatus": "private",
+                   "publishAt": publish_at.astimezone(ZoneInfo("UTC")).isoformat().replace("+00:00", "Z"),
+                   "selfDeclaredMadeForKids": False, "containsSyntheticMedia": True}
+    }
+    last_error = None
+    for attempt in range(1, 4):
+        try:
+            media = MediaFileUpload(str(path), mimetype="video/mp4", resumable=True, chunksize=8*1024*1024)
+            request = youtube.videos().insert(part="snippet,status", body=body, media_body=media, notifySubscribers=False)
+            response = None
+            while response is None:
+                _, response = request.next_chunk()
+            result = {"video_id": response["id"], "url": f"https://www.youtube.com/watch?v={response['id']}",
+                      "publish_at_eastern": publish_at.astimezone(ET).isoformat()}
+            print("YOUTUBE LONG-FORM SCHEDULED:", json.dumps(result))
+            return result
+        except Exception as exc:
+            last_error = exc
+            print(f"Long-form upload attempt {attempt}/3 failed: {str(exc)[:400]}")
+            if attempt < 3:
+                time.sleep(attempt * 12)
+    raise RuntimeError(f"Long-form YouTube upload failed: {last_error}")
