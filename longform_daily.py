@@ -48,7 +48,98 @@ def get_dvids():
                 seen.add(aid); out.append({"source":"DVIDS","id":aid,"title":clean(x.get("title")),"description":clean(x.get("short_description"))[:4000],"url":x.get("url",""),"date":x.get("date_published",""),"credit":x.get("credit","")})
         except Exception as e: log("DVIDS search:",type(e).__name__,str(e)[:140])
     return out
+
+def _walk_media(obj):
+    """Yield dicts nested in heterogeneous official media API responses."""
+    if isinstance(obj,dict):
+        yield obj
+        for value in obj.values():
+            yield from _walk_media(value)
+    elif isinstance(obj,list):
+        for value in obj:
+            yield from _walk_media(value)
+
+def _direct_mp4(obj):
+    """Return an HTTPS MP4 URL only when an API exposes one explicitly."""
+    for node in _walk_media(obj):
+        for key,value in node.items():
+            if isinstance(value,str) and value.startswith("https://") and ".mp4" in value.lower().split("?")[0]:
+                return value
+    return ""
+
+def get_cdc():
+    """CDC Content Services API; CDC B-roll is public domain, credit CDC."""
+    out=[]; seen=set()
+    for q in ("CDC in the field","CDC operations and facilities","outbreaks diseases"):
+        try:
+            j=requests.get("https://tools.cdc.gov/api/v1/resources/media",
+                params={"q":q,"format":"json","mediatype":"Video"},headers={"User-Agent":UA},timeout=25).json()
+            for node in _walk_media(j):
+                title=clean(node.get("title") or node.get("name"))
+                url=_direct_mp4(node)
+                if not title or not url or url in seen: continue
+                seen.add(url)
+                out.append({"source":"CDC","id":url,"title":title,
+                    "description":clean(node.get("description") or node.get("summary") or title)[:4000],
+                    "url":clean(node.get("url") or "https://www.cdc.gov/media/b-roll/"),
+                    "direct_url":url,"date":clean(node.get("date") or node.get("datePublished")),
+                    "credit":"CDC","rights_note":"CDC-produced B-roll; public domain"})
+        except Exception as e: log("CDC search:",type(e).__name__,str(e)[:140])
+    return out
+
+def get_nps():
+    """NPS multimedia API; only accept records explicitly marked public domain."""
+    key=os.getenv("NPS_API_KEY","").strip()
+    if not key: log("NPS_API_KEY missing; NPS source skipped"); return []
+    out=[]; seen=set()
+    for q in ("wildlife","national parks","volcano"):
+        try:
+            j=requests.get("https://developer.nps.gov/api/v1/multimedia/videos",
+                params={"q":q,"limit":30,"api_key":key},headers={"User-Agent":UA},timeout=25).json()
+            for node in _walk_media(j):
+                title=clean(node.get("title") or node.get("name"))
+                url=_direct_mp4(node)
+                rights=clean(node.get("rights") or node.get("copyright") or node.get("usage") or node.get("license"))
+                if not title or not url or url in seen: continue
+                # Federal status alone is not treated as proof of rights for a specific asset.
+                if not re.search(r"public domain|cc0|creative commons.*(by|zero)",rights,re.I): continue
+                seen.add(url)
+                out.append({"source":"NPS","id":url,"title":title,
+                    "description":clean(node.get("description") or title)[:4000],
+                    "url":clean(node.get("url") or "https://www.nps.gov/subjects/developer/api-documentation.htm"),
+                    "direct_url":url,"date":clean(node.get("date") or node.get("dateCreated")),
+                    "credit":clean(node.get("credit") or "National Park Service"),"rights_note":rights})
+        except Exception as e: log("NPS search:",type(e).__name__,str(e)[:140])
+    return out
+
+def get_loc():
+    """Library of Congress API; only accept direct MP4 assets with explicit reuse rights."""
+    out=[]; seen=set()
+    for q in ("United States history film","NASA space history film","American natural history film"):
+        try:
+            j=requests.get("https://www.loc.gov/film-and-videos/",
+                params={"q":q,"fo":"json","c":30},headers={"User-Agent":UA},timeout=25).json()
+            for result in j.get("results",[]):
+                item_url=result.get("id") or result.get("url") or ""
+                if not item_url.startswith("https://www.loc.gov/"): continue
+                detail=requests.get(item_url.rstrip("/")+"/",params={"fo":"json"},
+                    headers={"User-Agent":UA},timeout=25).json()
+                url=_direct_mp4(detail)
+                item=detail.get("item") or {}
+                title=clean(item.get("title") or result.get("title"))
+                rights=clean(item.get("rights") or item.get("rights_information") or item.get("access_restricted"))
+                if not title or not url or url in seen: continue
+                if not re.search(r"public domain|no known restrictions|cc0|creative commons.*(by|zero)",rights,re.I): continue
+                seen.add(url)
+                out.append({"source":"LOC","id":url,"title":title,
+                    "description":clean(item.get("description") or title)[:4000],
+                    "url":item_url,"direct_url":url,"date":clean(item.get("date")),
+                    "credit":"Library of Congress","rights_note":rights})
+        except Exception as e: log("LOC search:",type(e).__name__,str(e)[:140])
+    return out
+
 def video_url(item):
+    if item.get("direct_url","").startswith("https://"): return item["direct_url"]
     if item["source"]=="NASA":
         j=requests.get(item["manifest"],timeout=30).json()
         urls=[u for u in j if isinstance(u,str) and u.lower().split("?")[0].endswith(".mp4")]
@@ -79,6 +170,11 @@ def rights_check(item):
         return False
     if item.get("source")=="DVIDS" and not item.get("credit"):
         log("DVIDS","rights gate: missing attribution; skipped")
+        return False
+    if item.get("source") in ("NPS","LOC") and not re.search(
+        r"public domain|no known restrictions|cc0|creative commons.*(by|zero)",
+        item.get("rights_note",""),re.I):
+        log(item.get("source"),"rights gate: asset-specific reuse rights not verified; skipped")
         return False
     return True
 
@@ -157,7 +253,7 @@ def make_thumbnail(clip_path,item,output_path):
     title_font=ImageFont.truetype(font_path,66)
     small_font=ImageFont.truetype(font_path,24)
     source=item.get("source","SPACE").upper()
-    accent=(40,190,255,255) if source=="NASA" else (255,178,55,255)
+    accent=(40,190,255,255) if source in ("NASA","NOAA","USGS") else (255,178,55,255)
     draw.rounded_rectangle((64,54,300,106),radius=12,fill=accent)
     draw.text((82,64),source+" • EXPLAINED",font=label_font,fill=(5,13,25,255))
     # Build a concise 3-5 word headline using only words in the factual source title.
@@ -227,12 +323,16 @@ def create(source,items,offset):
     log(source,"rendered",video); return str(video)
 def main():
     for x in ("ffmpeg","ffprobe"): subprocess.run([x,"-version"],check=True,capture_output=True)
-    nasa=get_nasa(); dvids=get_dvids(); results=[]
-    for i,(s,items) in enumerate((("NASA",nasa),("DVIDS",dvids))):
+    source_sets=[
+        ("NASA",get_nasa()),("DVIDS",get_dvids()),
+        ("CDC",get_cdc()),("NPS",get_nps()),("LOC",get_loc())
+    ]
+    results=[]
+    for i,(s,items) in enumerate(source_sets):
         try:
             x=create(s,items,i*15)
             if x: results.append(x)
         except Exception as e: log(s,"pipeline safely failed",type(e).__name__,str(e)[:220])
-    (OUT/"daily_report.json").write_text(json.dumps({"date_utc":datetime.now(timezone.utc).isoformat(),"videos":results,"target":"1 NASA + 1 DVIDS long-form video"},indent=2))
+    (OUT/"daily_report.json").write_text(json.dumps({"date_utc":datetime.now(timezone.utc).isoformat(),"videos":results,"target":"NASA, DVIDS, CDC, NPS and Library of Congress; sources may safely skip when no verified direct video or rights"},indent=2))
     log("Finished:",len(results),"of 2 target videos.")
 if __name__=="__main__": main()
