@@ -21,8 +21,8 @@ def gemini(prompt):
         key=os.getenv(name,"").strip()
         if not key: continue
         try:
-            c=genai.Client(api_key=key,http_options=types.HttpOptions(timeout=90000))
-            t=(c.models.generate_content(model=os.getenv("GEMINI_MODEL","gemini-3.8-flash"),contents=prompt).text or "").strip()
+            c=genai.Client(api_key=key,http_options=types.HttpOptions(timeout=180000))
+            t=(c.models.generate_content(model=os.getenv("LONGFORM_GEMINI_MODEL",os.getenv("GEMINI_MODEL","gemini-3.8-flash")),contents=prompt).text or "").strip()
             if len(t.split())>650 and "SKIP_STORY" not in t: return t
         except Exception as e: log("Gemini:",type(e).__name__,str(e)[:160])
     return ""
@@ -199,7 +199,7 @@ def create(source,items,offset):
             relevant.append(candidate)
     candidates=relevant[:8]
     if len(candidates)<1: log(source,"no topic-matched footage"); return None
-    prompt=f"""Write an original 6-10 minute English YouTube documentary narration (850-1000 words) for Digital Orbit using ONLY the official source details below. Explain context, confirmed facts, what footage depicts, why it matters, limitations and conclusion. No invented facts, quotes, dates, numbers or mission status. Identify archival footage accurately. No filler. Brief subscribe invitation near end. Return narration only or SKIP_STORY. TITLE: {item['title']} SOURCE: {item.get('url','')} DETAILS: {item['description'][:3500]}"""
+    prompt=f"""Write an original 6-10 minute English YouTube documentary narration (1000-1150 words) for Digital Orbit using ONLY the official source details below. Explain context, confirmed facts, what footage depicts, why it matters, limitations and conclusion. No invented facts, quotes, dates, numbers or mission status. Identify archival footage accurately. No filler. Brief subscribe invitation near end. Return narration only or SKIP_STORY. TITLE: {item['title']} SOURCE: {item.get('url','')} DETAILS: {item['description'][:3500]}"""
     narration=gemini(prompt)
     if not narration: log(source,"no sufficiently long Gemini script; safely skipped"); return None
     clips=[]; used=[]
