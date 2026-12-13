@@ -314,7 +314,7 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
 
     raise RuntimeError(f"YouTube upload failed after 3 attempts: {last_error}")
 
-def upload_long_video(video_path, headline, description, source_url="", category_id="25", publish_offset_minutes=0):
+def upload_long_video(video_path, headline, description, source_url="", category_id="25", publish_offset_minutes=0, thumbnail_path=None):
     """Upload a long-form video privately and schedule it for public release."""
     path = Path(video_path)
     if not path.exists() or path.stat().st_size < 1_000_000:
@@ -351,8 +351,18 @@ def upload_long_video(video_path, headline, description, source_url="", category
             response = None
             while response is None:
                 _, response = request.next_chunk()
-            result = {"video_id": response["id"], "url": f"https://www.youtube.com/watch?v={response['id']}",
-                      "publish_at_eastern": publish_at.astimezone(ET).isoformat()}
+            video_id = response["id"]
+            thumbnail_result = "not provided"
+            if thumbnail_path:
+                thumb = Path(thumbnail_path)
+                if not thumb.exists() or thumb.stat().st_size < 10_000:
+                    raise RuntimeError(f"Thumbnail missing or too small: {thumb}")
+                thumb_media = MediaFileUpload(str(thumb), mimetype="image/jpeg", resumable=True)
+                youtube.thumbnails().set(videoId=video_id, media_body=thumb_media).execute()
+                thumbnail_result = "uploaded"
+            result = {"video_id": video_id, "url": f"https://www.youtube.com/watch?v={video_id}",
+                      "publish_at_eastern": publish_at.astimezone(ET).isoformat(),
+                      "thumbnail": thumbnail_result}
             print("YOUTUBE LONG-FORM SCHEDULED:", json.dumps(result))
             return result
         except Exception as exc:
