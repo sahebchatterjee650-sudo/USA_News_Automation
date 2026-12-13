@@ -120,6 +120,68 @@ def render(source,item,clips,narration):
     concat=OUT/f"{source}_{slug}_concat.txt"; concat.write_text("\n".join("file '"+p.resolve().as_posix()+"'" for p in parts)+"\n")
     subprocess.run(["ffmpeg","-y","-f","concat","-safe","0","-i",str(concat),"-i",str(audio),"-vf",f"subtitles='{srt.resolve().as_posix()}':force_style='FontName=DejaVu Sans,FontSize=22,Outline=2,Shadow=1,Alignment=2,MarginV=38'","-map","0:v","-map","1:a","-t",str(sec),"-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","160k","-pix_fmt","yuv420p","-movflags","+faststart",str(final)],check=True,capture_output=True,timeout=900)
     return final
+def make_thumbnail(clip_path,item,output_path):
+    """Create a high-contrast 1280x720 YouTube thumbnail from approved source footage."""
+    from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter
+    frame=OUT/(output_path.stem+"_thumb_frame.jpg")
+    subprocess.run(["ffmpeg","-y","-ss","3","-i",str(clip_path),"-frames:v","1","-q:v","2",str(frame)],
+                   check=True,capture_output=True,timeout=90)
+    if not frame.exists() or frame.stat().st_size<1000:
+        raise RuntimeError("Could not extract a thumbnail frame.")
+    image=Image.open(frame).convert("RGB")
+    w,h=image.size
+    scale=max(1280/w,720/h)
+    image=image.resize((int(w*scale),int(h*scale)),Image.Resampling.LANCZOS)
+    left=(image.width-1280)//2; top=(image.height-720)//2
+    image=image.crop((left,top,left+1280,top+720))
+    image=ImageEnhance.Color(image).enhance(1.18)
+    image=ImageEnhance.Contrast(image).enhance(1.12).convert("RGBA")
+    # Darken the left half so short, readable headline text stands out.
+    overlay=Image.new("RGBA",(1280,720),(0,0,0,0)); pix=overlay.load()
+    for x in range(1280):
+        alpha=int(205*max(0,1-x/980)**1.25)
+        for y in range(720): pix[x,y]=(4,10,22,alpha)
+    image=Image.alpha_composite(image,overlay)
+    draw=ImageDraw.Draw(image)
+    fonts=["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+           "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf"]
+    font_path=next((p for p in fonts if Path(p).exists()),None)
+    if not font_path: raise RuntimeError("Thumbnail font unavailable.")
+    label_font=ImageFont.truetype(font_path,28)
+    title_font=ImageFont.truetype(font_path,66)
+    small_font=ImageFont.truetype(font_path,24)
+    source=item.get("source","SPACE").upper()
+    accent=(40,190,255,255) if source=="NASA" else (255,178,55,255)
+    draw.rounded_rectangle((64,54,300,106),radius=12,fill=accent)
+    draw.text((82,64),source+" • EXPLAINED",font=label_font,fill=(5,13,25,255))
+    # Build a concise 3-5 word headline using only words in the factual source title.
+    import re
+    words=re.findall(r"[A-Za-z0-9]+",item.get("title",""))
+    stop={"the","and","for","with","from","into","over","after","before","update","video","official"}
+    selected=[x for x in words if x.lower() not in stop][:5]
+    headline=" ".join(selected).upper() or source+" UPDATE"
+    max_width=650
+    lines=[]; line=""
+    for word in headline.split():
+        test=(line+" "+word).strip()
+        if draw.textbbox((0,0),test,font=title_font)[2] <= max_width: line=test
+        else:
+            if line: lines.append(line)
+            line=word
+    if line: lines.append(line)
+    if len(lines)>3: lines=lines[:3]
+    y=190
+    for line in lines:
+        draw.text((68,y+4),line,font=title_font,fill=(0,0,0,190),stroke_width=2,stroke_fill=(0,0,0,180))
+        draw.text((64,y),line,font=title_font,fill=(255,255,255,255),stroke_width=1,stroke_fill=(0,0,0,100))
+        y+=84
+    draw.rounded_rectangle((66,620,440,670),radius=10,fill=(5,14,29,225),outline=accent,width=2)
+    draw.text((88,631),"DIGITAL ORBIT  |  FULL STORY",font=small_font,fill=(255,255,255,255))
+    image.convert("RGB").save(output_path,"JPEG",quality=93,optimize=True)
+    frame.unlink(missing_ok=True)
+    log("Thumbnail created",output_path)
+    return output_path
+
 def terms(value):
     stop={"the","and","for","with","from","this","that","into","over","after","before","your","you","are","was","were","has","have","news","video","official"}
     return {w for w in re.findall(r"[a-z0-9]{3,}",(value or "").lower()) if w not in stop}
@@ -149,12 +211,13 @@ def create(source,items,offset):
         except Exception as e: log(source,"clip rejected",type(e).__name__,str(e)[:120])
     if not clips: log(source,"no usable video assets"); return None
     video=render(source,item,clips,narration)
+    thumbnail=make_thumbnail(clips[0],item,video.with_suffix(".jpg"))
     sources=[{"title":x["title"],"url":x.get("url",""),"credit":x.get("credit","")} for x in used]
     desc=item["title"]+"\n\nDigital Orbit original explainer based on official "+source+" source material.\n\nFootage sources:\n"+"\n".join(f"- {x['title']} | {x['url']} | {x['credit']}" for x in sources)
     (video.with_suffix(".json")).write_text(json.dumps({"source":source,"title":item["title"],"description":desc,"assets":sources},indent=2))
     if os.getenv("LONGFORM_UPLOAD_ENABLED","false").lower()=="true":
         from youtube_upload import upload_long_video
-        log("Upload result",upload_long_video(video,item["title"],desc,item.get("url",""),"28" if source=="NASA" else "25",offset))
+        log("Upload result",upload_long_video(video,item["title"],desc,item.get("url",""),"28" if source=="NASA" else "25",offset,thumbnail))
     log(source,"rendered",video); return str(video)
 def main():
     for x in ("ffmpeg","ffprobe"): subprocess.run([x,"-version"],check=True,capture_output=True)
