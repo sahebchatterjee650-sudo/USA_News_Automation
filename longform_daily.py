@@ -116,7 +116,7 @@ def render(source,item,clips,narration):
         try:
             voice(narration,audio)
             if not audio.exists() or audio.stat().st_size<1000: raise RuntimeError("Voiceover file missing.")
-            subprocess.run(base+["-i",str(audio),"-map","0:v:0","-map","1:a:0","-t",str(total),"-c:v","copy","-c:a","aac","-b:a","160k","-shortest","-movflags","+faststart",str(final)],check=True,capture_output=True,timeout=900)
+            subprocess.run(base+["-i",str(audio),"-map","0:v:0","-map","1:a:0","-t",str(total),"-c:v","copy","-c:a","aac","-b:a","160k","-movflags","+faststart",str(final)],check=True,capture_output=True,timeout=900)
         except Exception as e:
             log(source,"optional voiceover failed; continuing without voiceover",type(e).__name__,str(e)[:160])
             subprocess.run(base+["-map","0:v:0","-an","-c:v","copy","-movflags","+faststart",str(final)],check=True,capture_output=True,timeout=900)
