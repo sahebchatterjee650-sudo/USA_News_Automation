@@ -93,7 +93,7 @@ def render(source,item,clips,narration):
     for n,group in enumerate(groups,1):
         start=sec*cursor/total; cursor+=len(group.split()); end=sec*cursor/total
         rows.extend([str(n),f"{ts(start)} --> {ts(end)}",group,""])
-    srt.write_text("\\n".join(rows),encoding="utf-8")
+    srt.write_text("\n".join(rows),encoding="utf-8")
     parts=[]
     for i,clip in enumerate(clips):
         part=OUT/f"{source}_{slug}_part{i}.mp4"; span=sec/len(clips)
