@@ -34,7 +34,7 @@ def get_nasa():
             for it in j.get("collection",{}).get("items",[]):
                 d=(it.get("data") or [{}])[0]; nid=d.get("nasa_id")
                 if not nid or nid in seen or not it.get("href"): continue
-                seen.add(nid); out.append({"source":"NASA","id":nid,"title":clean(d.get("title")),"description":clean(d.get("description"))[:4000],"manifest":it["href"],"url":"https://images.nasa.gov/details/"+nid,"date":d.get("date_created","")})
+                seen.add(nid); out.append({"source":"NASA","id":nid,"title":clean(d.get("title")),"description":clean(d.get("description"))[:4000],"manifest":it["href"],"url":"https://images.nasa.gov/details/"+nid,"date":d.get("date_created",""),"center":clean(d.get("center")),"creator":clean(d.get("secondary_creator")),"photographer":clean(d.get("photographer")),"rights_note":clean(d.get("copyright"))})
         except Exception as e: log("NASA search:",type(e).__name__,str(e)[:140])
     return out
 def get_dvids():
@@ -58,16 +58,35 @@ def video_url(item):
         return urls[0] if urls else ""
     key=os.getenv("DVIDS_API_KEY","")
     j=requests.get(DVIDS+"/asset",params={"api_key":key,"id":item["id"]},timeout=30).json()
-    details=j.get("results") or {}; item["credit"]=details.get("credit") or item.get("credit") or "Credit not listed"
+    details=j.get("results") or {}; item["credit"]=details.get("credit") or item.get("credit") or "DVIDS"
+    item["rights_note"]=clean(details.get("copyright") or details.get("rights") or details.get("usage") or "")
     files=details.get("files") or []; opts=[]
     for f in files:
         if isinstance(f,dict):
             u=f.get("src") or f.get("url") or ""
             if u.startswith("https://") and ".mp4" in u.lower() and int(f.get("size") or 0)<=MAX_MB*1024*1024: opts.append((int(f.get("height") or 0),u))
     opts.sort(reverse=True); return opts[0][1] if opts else ""
+def rights_check(item):
+    # Reject assets whose available metadata explicitly signals restricted rights.
+    fields=[item.get("rights_note",""),item.get("description",""),item.get("title","")]
+    if item.get("source")=="NASA":
+        fields += [item.get("creator",""),item.get("photographer","")]
+    metadata=" ".join(fields).lower()
+    restricted=("©","copyrighted","all rights reserved","used with permission",
+                "permission required","not for commercial use","no commercial use",
+                "third-party copyright","third party copyright","rights holder")
+    hit=next((term for term in restricted if term in metadata),None)
+    if hit:
+        log(item.get("source"),"rights gate: explicit restriction detected; skipped",hit)
+        return False
+    if item.get("source")=="DVIDS" and not item.get("credit"):
+        log("DVIDS","rights gate: missing attribution; skipped")
+        return False
+    return True
+
 def fetch_clip(item,path):
     u=video_url(item)
-    if not u: return False
+    if not u or not rights_check(item): return False
     r=requests.get(u,stream=True,timeout=(15,90)); r.raise_for_status(); n=0
     with path.open("wb") as f:
         for b in r.iter_content(512*1024):
