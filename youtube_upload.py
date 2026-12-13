@@ -319,6 +319,11 @@ def upload_long_video(video_path, headline, description, source_url="", category
     path = Path(video_path)
     if not path.exists() or path.stat().st_size < 1_000_000:
         raise RuntimeError(f"Long-form video missing or too small: {path}")
+    if not thumbnail_path:
+        raise RuntimeError("A custom thumbnail is mandatory; refusing long-form upload without one.")
+    thumb = Path(thumbnail_path)
+    if not thumb.exists() or thumb.stat().st_size < 10_000:
+        raise RuntimeError(f"Mandatory thumbnail missing or too small: {thumb}")
     youtube = get_youtube_service()
     # Long-form releases use the previously agreed US Eastern schedule:
     # 09:00, 13:00, and 17:00 ET, with videos in the same batch 15 minutes apart.
@@ -353,14 +358,14 @@ def upload_long_video(video_path, headline, description, source_url="", category
             while response is None:
                 _, response = request.next_chunk()
             video_id = response["id"]
-            thumbnail_result = "not provided"
-            if thumbnail_path:
-                thumb = Path(thumbnail_path)
-                if not thumb.exists() or thumb.stat().st_size < 10_000:
-                    raise RuntimeError(f"Thumbnail missing or too small: {thumb}")
-                thumb_media = MediaFileUpload(str(thumb), mimetype="image/jpeg", resumable=True)
-                youtube.thumbnails().set(videoId=video_id, media_body=thumb_media).execute()
-                thumbnail_result = "uploaded"
+            thumbnail_media = MediaFileUpload(str(thumb), mimetype="image/jpeg", resumable=True)
+            try:
+                youtube.thumbnails().set(videoId=video_id, media_body=thumbnail_media).execute()
+            except Exception as thumb_error:
+                # Never allow a video with a missing mandatory thumbnail to go public.
+                youtube.videos().update(part="status", body={"id":video_id,"status":{"privacyStatus":"private"}}).execute()
+                raise RuntimeError(f"Video {video_id} kept private because mandatory thumbnail upload failed: {str(thumb_error)[:300]}") from thumb_error
+            thumbnail_result = "uploaded"
             result = {"video_id": video_id, "url": f"https://www.youtube.com/watch?v={video_id}",
                       "publish_at_eastern": publish_at.astimezone(ET).isoformat(),
                       "thumbnail": thumbnail_result}
