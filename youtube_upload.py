@@ -320,11 +320,20 @@ def upload_long_video(video_path, headline, description, source_url="", category
     if not path.exists() or path.stat().st_size < 1_000_000:
         raise RuntimeError(f"Long-form video missing or too small: {path}")
     youtube = get_youtube_service()
+    # Long-form releases use the previously agreed US Eastern schedule:
+    # 09:00, 13:00, and 17:00 ET, with videos in the same batch 15 minutes apart.
     now = datetime.now(ET)
-    publish_at = (now + timedelta(hours=2)).replace(minute=0, second=0, microsecond=0)
-    if publish_at <= now + timedelta(minutes=30):
-        publish_at += timedelta(hours=1)
-    publish_at += timedelta(minutes=int(publish_offset_minutes))
+    release_slots = (9, 13, 17)
+    candidates = []
+    for day_offset in range(0, 3):
+        day = (now + timedelta(days=day_offset)).date()
+        for hour in release_slots:
+            slot = datetime(day.year, day.month, day.day, hour, 0, tzinfo=ET)
+            if slot >= now + timedelta(minutes=30):
+                candidates.append(slot)
+    if not candidates:
+        raise RuntimeError("Could not determine the next US Eastern long-form release slot.")
+    publish_at = min(candidates) + timedelta(minutes=int(publish_offset_minutes))
     title = " ".join((headline or "Digital Orbit Documentary").split()).strip()[:95]
     body = {
         "snippet": {"title": title, "description": (description or "")[:4900],
