@@ -7,8 +7,6 @@ OUT=Path("longform_output"); OUT.mkdir(exist_ok=True)
 NASA="https://images-api.nasa.gov"; DVIDS="https://api.dvidshub.net"
 UA="DigitalOrbitLongform/1.0"
 MAX_MB=int(os.getenv("LONGFORM_MAX_DOWNLOAD_MB","400"))
-MIN_SEC=int(os.getenv("LONGFORM_MIN_SECONDS","360"))
-MAX_SEC=int(os.getenv("LONGFORM_MAX_SECONDS","600"))
 
 def log(*x): print("[LONGFORM]",*x,flush=True)
 def clean(x): return re.sub(r"\s+"," ",re.sub(r"<[^>]+>"," ",str(x or ""))).strip()
@@ -23,7 +21,7 @@ def gemini(prompt):
         try:
             c=genai.Client(api_key=key,http_options=types.HttpOptions(timeout=180000))
             t=(c.models.generate_content(model=os.getenv("LONGFORM_GEMINI_MODEL",os.getenv("GEMINI_MODEL","gemini-3.8-flash")),contents=prompt).text or "").strip()
-            if len(t.split())>650 and "SKIP_STORY" not in t: return t
+            if len(t.split())>80 and "SKIP_STORY" not in t: return t
         except Exception as e: log("Gemini:",type(e).__name__,str(e)[:160])
     return ""
 def get_nasa():
@@ -100,31 +98,39 @@ def duration(path):
     return float(p.stdout.strip()) if p.returncode==0 and p.stdout.strip() else 0
 def voice(text,path): asyncio.run(edge_tts.Communicate(text,"en-US-AndrewNeural").save(str(path)))
 def render(source,item,clips,narration):
+    """Render source footage at its natural duration; voiceover is optional and subtitles are omitted."""
     slug=re.sub(r"[^a-z0-9]+","_",item["title"].lower())[:50].strip("_")
-    audio=OUT/f"{source}_{slug}.mp3"; final=OUT/f"{source}_{slug}.mp4"; voice(narration,audio)
-    sec=duration(audio)
-    if not MIN_SEC<=sec<=MAX_SEC: raise ValueError(f"voice duration {sec:.1f}s outside target")
-    words=narration.split(); groups=[" ".join(words[i:i+10]) for i in range(0,len(words),10)]
-    def ts(value):
-        ms=int(value*1000); h,ms=divmod(ms,3600000); m,ms=divmod(ms,60000); s,ms=divmod(ms,1000)
-        return f"{h:02}:{m:02}:{s:02},{ms:03}"
-    srt=OUT/f"{source}_{slug}.srt"; rows=[]; cursor=0; total=max(1,len(words))
-    for n,group in enumerate(groups,1):
-        start=sec*cursor/total; cursor+=len(group.split()); end=sec*cursor/total
-        rows.extend([str(n),f"{ts(start)} --> {ts(end)}",group,""])
-    srt.write_text("\n".join(rows),encoding="utf-8")
-    parts=[]
+    audio=OUT/f"{source}_{slug}.mp3"; final=OUT/f"{source}_{slug}.mp4"
+    parts=[]; total=0.0
     for i,clip in enumerate(clips):
-        part=OUT/f"{source}_{slug}_part{i}.mp4"; span=sec/len(clips)
-        subprocess.run(["ffmpeg","-y","-stream_loop","-1","-i",str(clip),"-t",str(span),"-vf","scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=25","-an","-c:v","libx264","-preset","veryfast","-crf","24",str(part)],check=True,capture_output=True,timeout=600); parts.append(part)
-    concat=OUT/f"{source}_{slug}_concat.txt"; concat.write_text("\n".join("file '"+p.resolve().as_posix()+"'" for p in parts)+"\n")
-    subprocess.run(["ffmpeg","-y","-f","concat","-safe","0","-i",str(concat),"-i",str(audio),"-vf",f"subtitles='{srt.resolve().as_posix()}':force_style='FontName=DejaVu Sans,FontSize=22,Outline=2,Shadow=1,Alignment=2,MarginV=38'","-map","0:v","-map","1:a","-t",str(sec),"-c:v","libx264","-preset","veryfast","-crf","22","-c:a","aac","-b:a","160k","-pix_fmt","yuv420p","-movflags","+faststart",str(final)],check=True,capture_output=True,timeout=900)
+        seconds=duration(clip)
+        if seconds<=0: continue
+        part=OUT/f"{source}_{slug}_part{i}.mp4"
+        subprocess.run(["ffmpeg","-y","-i",str(clip),"-vf","scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=25","-an","-c:v","libx264","-preset","veryfast","-crf","23","-pix_fmt","yuv420p",str(part)],check=True,capture_output=True,timeout=900)
+        parts.append(part); total+=seconds
+    if not parts or total<=0: raise RuntimeError("No valid footage duration available.")
+    concat=OUT/f"{source}_{slug}_concat.txt"
+    concat.write_text("\n".join("file '"+p.resolve().as_posix()+"'" for p in parts)+"\n",encoding="utf-8")
+    base=["ffmpeg","-y","-f","concat","-safe","0","-i",str(concat)]
+    if narration:
+        try:
+            voice(narration,audio)
+            if not audio.exists() or audio.stat().st_size<1000: raise RuntimeError("Voiceover file missing.")
+            subprocess.run(base+["-i",str(audio),"-map","0:v:0","-map","1:a:0","-t",str(total),"-c:v","copy","-c:a","aac","-b:a","160k","-shortest","-movflags","+faststart",str(final)],check=True,capture_output=True,timeout=900)
+        except Exception as e:
+            log(source,"optional voiceover failed; continuing without voiceover",type(e).__name__,str(e)[:160])
+            subprocess.run(base+["-map","0:v:0","-an","-c:v","copy","-movflags","+faststart",str(final)],check=True,capture_output=True,timeout=900)
+    else:
+        log(source,"no optional voiceover; rendering footage only")
+        subprocess.run(base+["-map","0:v:0","-an","-c:v","copy","-movflags","+faststart",str(final)],check=True,capture_output=True,timeout=900)
+    if not final.exists() or final.stat().st_size<100000: raise RuntimeError("Rendered video missing or too small.")
     return final
+
 def make_thumbnail(clip_path,item,output_path):
     """Create a high-contrast 1280x720 YouTube thumbnail from approved source footage."""
     from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter
     frame=OUT/(output_path.stem+"_thumb_frame.jpg")
-    subprocess.run(["ffmpeg","-y","-ss","3","-i",str(clip_path),"-frames:v","1","-q:v","2",str(frame)],
+    subprocess.run(["ffmpeg","-y","-ss","1","-i",str(clip_path),"-frames:v","1","-q:v","2",str(frame)],
                    check=True,capture_output=True,timeout=90)
     if not frame.exists() or frame.stat().st_size<1000:
         raise RuntimeError("Could not extract a thumbnail frame.")
@@ -199,14 +205,14 @@ def create(source,items,offset):
             relevant.append(candidate)
     candidates=relevant[:8]
     if len(candidates)<1: log(source,"no topic-matched footage"); return None
-    prompt=f"""Write an original 6-10 minute English YouTube documentary narration (1000-1150 words) for Digital Orbit using ONLY the official source details below. Explain context, confirmed facts, what footage depicts, why it matters, limitations and conclusion. No invented facts, quotes, dates, numbers or mission status. Identify archival footage accurately. No filler. Brief subscribe invitation near end. Return narration only or SKIP_STORY. TITLE: {item['title']} SOURCE: {item.get('url','')} DETAILS: {item['description'][:3500]}"""
+    prompt=f"""Write an optional concise English voiceover for Digital Orbit using ONLY the official source details below. No invented facts, quotes, dates, numbers or mission status. Identify archival footage accurately. Return narration only or SKIP_STORY. TITLE: {item['title']} SOURCE: {item.get('url','')} DETAILS: {item['description'][:3500]}"""
     narration=gemini(prompt)
-    if not narration: log(source,"no sufficiently long Gemini script; safely skipped"); return None
+    if not narration: log(source,"optional voiceover unavailable; continuing with source footage only")
     clips=[]; used=[]
     for n,c in enumerate(candidates[:8]):
         try:
             p=OUT/f"{source.lower()}_clip_{offset}_{len(clips)}.mp4"
-            if fetch_clip(c,p) and duration(p)>8: clips.append(p); used.append(c)
+            if fetch_clip(c,p) and duration(p)>0: clips.append(p); used.append(c)
             if len(clips)>=4: break
         except Exception as e: log(source,"clip rejected",type(e).__name__,str(e)[:120])
     if not clips: log(source,"no usable video assets"); return None
