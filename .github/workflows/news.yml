@@ -53,16 +53,10 @@ jobs:
               RUN=false
             fi
           elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$TRIGGER_SOURCE" = "external" ]; then
-            # Legacy cron-job.org triggers are intentionally made no-op so
-            # they cannot duplicate the new native hourly schedule.
-            RUN=false
-            echo "::warning::Legacy external cron trigger ignored; native GitHub schedule is now authoritative."
-            {
-              echo "### Digital Orbit: Legacy external trigger ignored"
-              echo "- Native GitHub hourly schedule is authoritative."
-              echo "- Disable the old cron-job.org job to avoid unnecessary no-op runs."
-              echo "- No scripts, videos, or YouTube uploads were attempted."
-            } >> "$GITHUB_STEP_SUMMARY"
+            echo "External hourly scheduler trigger accepted; checking US Eastern production window."
+            if [ "$ET_HOUR" -lt 9 ] || [ "$ET_HOUR" -gt 21 ]; then
+              RUN=false
+            fi
           else
             echo "Manual test run detected; production time gate is not applied."
           fi
