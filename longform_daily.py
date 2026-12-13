@@ -161,7 +161,7 @@ def main():
     nasa=get_nasa(); dvids=get_dvids(); results=[]
     for i,(s,items) in enumerate((("NASA",nasa),("DVIDS",dvids))):
         try:
-            x=create(s,items,i*30)
+            x=create(s,items,i*15)
             if x: results.append(x)
         except Exception as e: log(s,"pipeline safely failed",type(e).__name__,str(e)[:220])
     (OUT/"daily_report.json").write_text(json.dumps({"date_utc":datetime.now(timezone.utc).isoformat(),"videos":results,"target":"1 NASA + 1 DVIDS long-form video"},indent=2))
