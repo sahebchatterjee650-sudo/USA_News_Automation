@@ -88,13 +88,13 @@ def get_cdc():
     return out
 
 def get_nps():
-    """Fetch NPS video records and their documented MP4 versions."""
+    """Fetch NPS MP4 renditions, retaining only assets with explicit reuse clearance."""
     key=os.getenv("NPS_API_KEY","").strip()
     if not key:
         log("NPS_API_KEY missing; NPS source skipped")
         return []
     out=[]; seen=set(); total_seen=0; mp4_seen=0
-    # NPS documents X-Api-Key authentication and returns video URLs in data[].versions[].
+    rejected_rights=0; missing_credit=0
     for q in ("wildlife","national parks","volcano","underwater","bison"):
         try:
             response=requests.get(
@@ -107,20 +107,17 @@ def get_nps():
             if not isinstance(payload,dict) or not isinstance(payload.get("data"),list):
                 log("NPS unexpected API response shape",q,str(payload)[:250])
                 continue
-            rows=payload["data"]
-            total_seen+=len(rows)
+            rows=payload["data"]; total_seen+=len(rows)
             for item in rows:
                 title=clean(item.get("title"))
                 if not title: continue
-                # The NPS API exposes downloadable renditions in versions[], not as
-                # arbitrary nested mp4 fields on the top-level record.
                 versions=item.get("versions") or []
                 choices=[]
                 for version in versions:
                     if not isinstance(version,dict): continue
                     url=version.get("url") or ""
                     ftype=(version.get("fileType") or "").lower()
-                    if not (url.startswith("https://") and
+                    if not (url.startswith("https://www.nps.gov/nps-audiovideo/") and
                             "video/mp4" in ftype and
                             re.search(r"\.mp4(?:$|\?)",url,re.I)):
                         continue
@@ -128,40 +125,50 @@ def get_nps():
                     if size_kb and size_kb>MAX_MB*1024: continue
                     height=int(float(version.get("heightPixels") or 0))
                     choices.append((height,url,size_kb))
-                if not choices:
-                    continue
+                if not choices: continue
                 mp4_seen+=1
                 choices.sort(key=lambda x:x[0],reverse=True)
-                _,direct_url,size_kb=choices[0]
+                _,direct_url,_=choices[0]
                 if direct_url in seen: continue
-                # Reject explicit copyright/reuse restrictions. NPS B-roll is
-                # prioritized; other videos are retained only when the record
-                # carries a clear asset-specific public-domain/reuse statement.
-                rights=clean(item.get("rights") or item.get("copyright") or
-                             item.get("usage") or item.get("license") or
-                             item.get("constraintsInfo",{}).get("constraint",""))
-                is_broll=bool(item.get("isBRoll"))
-                rights_ok=bool(re.search(
-                    r"public domain|no known restrictions|cc0|creative commons.*(by|zero)",
-                    rights,re.I))
-                if not rights_ok and not is_broll:
-                    continue
-                if re.search(r"©|copyrighted|all rights reserved|permission required|third.party copyright|used with permission",rights,re.I):
+
+                # NPS asset metadata: constraintsInfo is the authoritative
+                # per-asset rights signal when present. B-roll status alone
+                # is not proof of permission to republish.
+                ci=item.get("constraintsInfo") or {}
+                constraint=clean(ci.get("constraint") if isinstance(ci,dict) else "")
+                granting=clean(ci.get("grantingRights") if isinstance(ci,dict) else "")
+                rights=clean(item.get("rights") or item.get("usage") or item.get("license") or "")
+                copyright_text=clean(item.get("copyright") or "")
+                rights_blob=" ".join(x for x in (constraint,granting,rights,copyright_text) if x)
+                clear=bool(re.search(r"\bpublic domain\b|\bcc0\b|creative commons.*\b(by|zero)\b",rights_blob,re.I))
+                full=bool(re.search(r"\bfull\b",granting,re.I))
+                restriction=bool(re.search(
+                    r"used with permission|permission must be secured|permission required|all rights reserved|third.party copyright|copyrighted|not for commercial use|no commercial use",
+                    " ".join((constraint,rights,copyright_text)),re.I))
+                if not clear or not full or restriction:
+                    rejected_rights+=1
                     continue
                 credit=clean(item.get("credit"))
-                if not credit: continue
+                if not credit:
+                    missing_credit+=1
+                    continue
+                # Descriptive transcript can contain rights notes that are not
+                # part of the rights field; reject any explicit restriction.
+                desc=clean(item.get("description") or item.get("descriptiveTranscript") or item.get("transcript") or title)
+                if re.search(r"used with permission|permission required|all rights reserved|third.party copyright|copyrighted",desc,re.I):
+                    rejected_rights+=1
+                    continue
                 seen.add(direct_url)
                 related=item.get("relatedParks") or []
                 park=", ".join(clean(p.get("fullName")) for p in related if isinstance(p,dict) and p.get("fullName"))
-                desc=clean(item.get("description") or item.get("descriptiveTranscript") or item.get("transcript") or title)
                 out.append({
                     "source":"NPS","id":str(item.get("id") or direct_url),
                     "title":title,"description":(desc+(" Park: "+park if park else ""))[:4000],
                     "url":clean(item.get("permalinkUrl") or "https://www.nps.gov/"),
                     "direct_url":direct_url,"date":"",
-                    "credit":credit,
-                    "rights_note":rights or ("NPS API marks this asset as B-roll; credit retained" if is_broll else ""),
-                    "is_broll":is_broll
+                    "credit":credit,"rights_note":rights_blob,
+                    "is_broll":bool(item.get("isBRoll")),
+                    "granting_rights":granting
                 })
         except requests.HTTPError as e:
             status=e.response.status_code if e.response is not None else "unknown"
@@ -169,8 +176,9 @@ def get_nps():
             log("NPS API HTTP error",status,q,body)
         except Exception as e:
             log("NPS search:",q,type(e).__name__,str(e)[:180])
-    log("NPS API records",total_seen,"records with MP4 versions",mp4_seen,
-        "rights-approved candidates",len(out))
+    log("NPS API records",total_seen,"with MP4 versions",mp4_seen,
+        "rejected by rights check",rejected_rights,"missing credit",missing_credit,
+        "fully cleared candidates",len(out))
     return out
 
 def get_loc():
@@ -232,11 +240,15 @@ def rights_check(item):
     if item.get("source")=="DVIDS" and not item.get("credit"):
         log("DVIDS","rights gate: missing attribution; skipped")
         return False
-    if item.get("source")=="NPS" and not (
-        item.get("is_broll") and item.get("credit") and
-        item.get("direct_url","").startswith("https://www.nps.gov/nps-audiovideo/")):
-        log("NPS","rights gate: requires NPS B-roll, credit and official NPS video URL")
-        return False
+    if item.get("source")=="NPS":
+        rights=item.get("rights_note","")
+        if not (item.get("credit") and
+                item.get("direct_url","").startswith("https://www.nps.gov/nps-audiovideo/") and
+                re.search(r"public domain|cc0|creative commons.*(by|zero)",rights,re.I) and
+                re.search(r"\bfull\b",item.get("granting_rights",""),re.I) and
+                not re.search(r"used with permission|permission must be secured|permission required|all rights reserved|third.party copyright|copyrighted|not for commercial use|no commercial use",rights,re.I)):
+            log("NPS","rights gate: explicit Public Domain/CC license + Full granting rights + credit required")
+            return False
     if item.get("source")=="LOC" and not re.search(
         r"public domain|no known restrictions|cc0|creative commons.*(by|zero)",
         item.get("rights_note",""),re.I):
