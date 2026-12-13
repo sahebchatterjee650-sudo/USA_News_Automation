@@ -12,7 +12,7 @@ import subprocess
 import shutil
 from pathlib import Path
 from io import BytesIO
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import requests
 
@@ -696,6 +696,18 @@ def request_with_backoff(url, *, headers=None, timeout=15, attempts=3):
 def fetch_source_article_text(url):
     """Fetch readable publisher paragraphs with bounded retry and per-run caching."""
     if not url:
+        return ""
+    # Google News wrapper URLs frequently return HTTP 429 to automated clients.
+    # Their RSS title/description are still retained and must pass the normal
+    # source-detail, US-relevance, originality and rendered-video quality gates.
+    try:
+        if (urlsplit(url).hostname or "").lower() in {"news.google.com", "www.news.google.com"}:
+            print("Google News wrapper URL: skipping proxy article fetch; evaluating publisher RSS material.")
+            _ARTICLE_TEXT_CACHE[url] = ""
+            return ""
+    except ValueError:
+        print("Malformed article URL: skipping article fetch.")
+        _ARTICLE_TEXT_CACHE[url] = ""
         return ""
     if url in _ARTICLE_TEXT_CACHE:
         print("Article text cache hit; skipping repeat publisher request.")
