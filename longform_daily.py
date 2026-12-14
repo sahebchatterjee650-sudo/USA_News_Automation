@@ -21,7 +21,7 @@ def gemini(prompt):
         try:
             c=genai.Client(api_key=key,http_options=types.HttpOptions(timeout=180000))
             t=(c.models.generate_content(model=os.getenv("LONGFORM_GEMINI_MODEL",os.getenv("GEMINI_MODEL","gemini-3.8-flash")),contents=prompt).text or "").strip()
-            if len(t.split())>80 and "SKIP_STORY" not in t: return t
+            if 450 <= len(t.split()) <= 1000 and "SKIP_STORY" not in t: return t
         except Exception as e: log("Gemini:",type(e).__name__,str(e)[:160])
     return ""
 def get_nasa():
@@ -237,9 +237,14 @@ def rights_check(item):
     if hit:
         log(item.get("source"),"rights gate: explicit restriction detected; skipped",hit)
         return False
-    if item.get("source")=="DVIDS" and not item.get("credit"):
-        log("DVIDS","rights gate: missing attribution; skipped")
-        return False
+    if item.get("source")=="DVIDS":
+        rights=item.get("rights_note","")
+        if not item.get("credit"):
+            log("DVIDS","rights gate: missing attribution; skipped")
+            return False
+        if not re.search(r"public domain|u\\.?s\\.? government work|united states government work|no known restrictions|government-produced",rights,re.I):
+            log("DVIDS","rights gate: no explicit asset-level public-domain/government-use clearance; skipped")
+            return False
     if item.get("source")=="NPS":
         rights=item.get("rights_note","")
         if not (item.get("credit") and
@@ -272,7 +277,7 @@ def duration(path):
     return float(p.stdout.strip()) if p.returncode==0 and p.stdout.strip() else 0
 def voice(text,path): asyncio.run(edge_tts.Communicate(text,"en-US-AndrewNeural").save(str(path)))
 def render(source,item,clips,narration):
-    """Render source footage at its natural duration; voiceover is optional and subtitles are omitted."""
+    """Render a narrated long-form video with burned-in captions; fail closed if voiceover fails."""
     slug=re.sub(r"[^a-z0-9]+","_",item["title"].lower())[:50].strip("_")
     audio=OUT/f"{source}_{slug}.mp3"; final=OUT/f"{source}_{slug}.mp4"
     parts=[]; total=0.0
@@ -286,17 +291,32 @@ def render(source,item,clips,narration):
     concat=OUT/f"{source}_{slug}_concat.txt"
     concat.write_text("\n".join("file '"+p.resolve().as_posix()+"'" for p in parts)+"\n",encoding="utf-8")
     base=["ffmpeg","-y","-f","concat","-safe","0","-i",str(concat)]
-    if narration:
-        try:
-            voice(narration,audio)
-            if not audio.exists() or audio.stat().st_size<1000: raise RuntimeError("Voiceover file missing.")
-            subprocess.run(base+["-i",str(audio),"-map","0:v:0","-map","1:a:0","-t",str(total),"-c:v","copy","-c:a","aac","-b:a","160k","-movflags","+faststart",str(final)],check=True,capture_output=True,timeout=900)
-        except Exception as e:
-            log(source,"optional voiceover failed; continuing without voiceover",type(e).__name__,str(e)[:160])
-            subprocess.run(base+["-map","0:v:0","-an","-c:v","copy","-movflags","+faststart",str(final)],check=True,capture_output=True,timeout=900)
-    else:
-        log(source,"no optional voiceover; rendering footage only")
-        subprocess.run(base+["-map","0:v:0","-an","-c:v","copy","-movflags","+faststart",str(final)],check=True,capture_output=True,timeout=900)
+    if not narration or len(narration.split()) < 450:
+        raise RuntimeError("A 450+ word source-grounded narration is mandatory for long-form publication.")
+    voice(narration,audio)
+    if not audio.exists() or audio.stat().st_size<1000:
+        raise RuntimeError("Mandatory long-form voiceover file missing or too small.")
+    captions=OUT/f"{source}_{slug}.srt"
+    sentences=[x.strip() for x in re.split(r"(?<=[.!?])\\s+",narration) if x.strip()]
+    chunks=[]; current=[]
+    for sentence in sentences:
+        if current and len(" ".join(current+[sentence]).split())>16:
+            chunks.append(" ".join(current)); current=[sentence]
+        else:
+            current.append(sentence)
+    if current: chunks.append(" ".join(current))
+    weights=[max(1,len(x.split())) for x in chunks]; total_words=sum(weights); cursor=0.0
+    def stamp(value):
+        ms=max(0,int(value*1000)); h,ms=divmod(ms,3600000); m,ms=divmod(ms,60000); sec,ms=divmod(ms,1000)
+        return f"{h:02}:{m:02}:{sec:02},{ms:03}"
+    blocks=[]
+    for i,(chunk,weight) in enumerate(zip(chunks,weights),1):
+        end=total if i==len(chunks) else cursor+total*weight/total_words
+        blocks.append(f"{i}\\n{stamp(cursor)} --> {stamp(end)}\\n{chunk}\\n")
+        cursor=end
+    captions.write_text("\\n".join(blocks),encoding="utf-8")
+    subtitle_filter="subtitles="+captions.resolve().as_posix()
+    subprocess.run(base+["-i",str(audio),"-map","0:v:0","-map","1:a:0","-vf",subtitle_filter,"-t",str(total),"-c:v","libx264","-preset","veryfast","-crf","22","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k","-movflags","+faststart",str(final)],check=True,capture_output=True,timeout=900)
     if not final.exists() or final.stat().st_size<100000: raise RuntimeError("Rendered video missing or too small.")
     return final
 
@@ -385,9 +405,11 @@ def create(source,items,offset):
             relevant.append(candidate)
     candidates=relevant[:8]
     if len(candidates)<1: log(source,"no topic-matched footage"); return None
-    prompt=f"""Write an optional concise English voiceover for Digital Orbit using ONLY the official source details below. No invented facts, quotes, dates, numbers or mission status. Identify archival footage accurately. Return narration only or SKIP_STORY. TITLE: {item['title']} SOURCE: {item.get('url','')} DETAILS: {item['description'][:3500]}"""
+    prompt=f"""Write a 650-850 word original English documentary voiceover for Digital Orbit using ONLY the official source details below. Include an engaging but factual opening, background, what the source confirms, relevant context, and what remains unknown. Do not invent facts, quotes, dates, numbers, mission status, motives, or consequences. Clearly identify archival footage as archival. If the supplied material cannot support 450 words without repetition or speculation, return exactly SKIP_STORY. TITLE: {item['title']} SOURCE: {item.get('url','')} DETAILS: {item['description'][:3500]}"""
     narration=gemini(prompt)
-    if not narration: log(source,"optional voiceover unavailable; continuing with source footage only")
+    if not narration or len(narration.split()) < 450 or len(narration.split()) > 1000:
+        log(source,"skipped: no sufficiently detailed source-grounded long-form narration")
+        return None
     clips=[]; used=[]
     for n,c in enumerate(candidates[:8]):
         try:
