@@ -83,6 +83,8 @@ def probe_page(url):
             "title": re.sub(r"\s+", " ", re.search(r"<title[^>]*>(.*?)</title>", r.text, re.I | re.S).group(1)).strip()[:180]
                 if re.search(r"<title[^>]*>(.*?)</title>", r.text, re.I | re.S) else "",
             "text_excerpt": re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", r.text[:500000]))[:1200],
+            "source_status": (re.search(r"status\\s*[:\\-]\\s*(in port|underway)", r.text, re.I).group(1).lower()
+                if re.search(r"status\\s*[:\\-]\\s*(in port|underway)", r.text, re.I) else None),
         }
     except requests.RequestException as exc:
         return {"http_status": None, "page_accessible": False, "error": type(exc).__name__}
