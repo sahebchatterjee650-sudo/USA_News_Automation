@@ -51,8 +51,6 @@ RSS_FEEDS = [
     ("CISA Cybersecurity Alerts", "https://www.cisa.gov/cybersecurity-advisories/alerts.xml"),
     ("CISA Analysis Reports", "https://www.cisa.gov/cybersecurity-advisories/all.xml"),
     ("GovInfo Federal Register", "https://www.govinfo.gov/rss/fr-bulkdata.xml"),
-    # USGS Atom feed is parsed by feedparser like RSS; US-only geographic filtering is applied below.
-    ("USGS M4.5+ Earthquakes", "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.atom"),
 ]
 
 # Corrected Gemini model
@@ -318,6 +316,47 @@ def fetch_multi_source_news():
         print("NWS official high-severity alerts:", accepted, "of", len(features))
     except Exception as error:
         print("NWS alerts unavailable:", type(error).__name__, str(error)[:180])
+
+    # USGS real-time earthquake feed: keep US states/territories only, magnitude 4.5+.
+    try:
+        response = request_with_backoff(
+            "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson",
+            headers=headers, timeout=18, attempts=2
+        )
+        features = response.json().get("features") or []
+        accepted = 0
+        for feature in features:
+            props = feature.get("properties") or {}
+            coords = (feature.get("geometry") or {}).get("coordinates") or []
+            if len(coords) < 2 or float(props.get("mag") or 0) < 4.5:
+                continue
+            lon, lat = float(coords[0]), float(coords[1])
+            in_us = (
+                (-125 <= lon <= -66 and 24 <= lat <= 50) or
+                (-180 <= lon <= -129 and 51 <= lat <= 72) or
+                (-161 <= lon <= -154 and 18 <= lat <= 23) or
+                (-68 <= lon <= -65 and 17 <= lat <= 19)
+            )
+            if not in_us:
+                continue
+            place = (props.get("place") or "United States").strip()
+            magnitude = float(props.get("mag") or 0)
+            event_time = props.get("time")
+            parsed_time = time.gmtime(event_time / 1000) if event_time else None
+            entries.append({
+                "title": f"Magnitude {magnitude:.1f} earthquake reported {place}",
+                "summary": (f"USGS reports a magnitude {magnitude:.1f} earthquake at {place}. "
+                            f"Depth: {coords[2] if len(coords) > 2 else 'not reported'} km. "
+                            "Magnitude and location may be revised as seismic analysis continues."),
+                "link": props.get("url") or "https://earthquake.usgs.gov/earthquakes/map/",
+                "published": time.strftime("%Y-%m-%dT%H:%M:%SZ", parsed_time) if parsed_time else "",
+                "published_parsed": parsed_time,
+                "_digital_orbit_source": "USGS Earthquake Hazards Program",
+            })
+            accepted += 1
+        print("USGS US-only M4.5+ earthquakes:", accepted, "of", len(features))
+    except Exception as error:
+        print("USGS earthquake feed unavailable:", type(error).__name__, str(error)[:180])
 
     # FEMA disaster declarations: only newly declared US incidents enter the news pool.
     try:
