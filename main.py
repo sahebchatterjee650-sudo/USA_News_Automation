@@ -2571,12 +2571,16 @@ def main():
 
     feed_entries = fetch_multi_source_news()
     trend_topics = fetch_google_trends_us()
-    youtube_trend_videos = fetch_youtube_news_trends()
-    youtube_format_insights = build_youtube_format_insights(youtube_trend_videos)
+    # Expanded USA + worldwide discovery and public competitor SEO audit.
+    # Search metadata is used only to prioritize topics/format, never as factual evidence.
+    from trend_scanner import scan_trending_videos
+    trend_scan = scan_trending_videos(VIDEO_DIR)
+    youtube_trend_videos = trend_scan.get("videos", [])
+    youtube_format_insights = trend_scan.get("insights") or build_youtube_format_insights(youtube_trend_videos)
     save_youtube_trend_report(youtube_trend_videos, youtube_format_insights)
-    # YouTube titles are discovery signals only; they never become factual evidence.
-    youtube_topic_signals = [item.get("title", "") for item in youtube_trend_videos[:20] if item.get("title")]
-    combined_trend_signals = trend_topics + youtube_topic_signals
+    # YouTube titles and sampled keyword patterns are discovery signals only.
+    youtube_topic_signals = [item.get("title", "") for item in youtube_trend_videos[:30] if item.get("title")]
+    combined_trend_signals = trend_topics + trend_scan.get("topics", []) + youtube_topic_signals
     feed_entries = rank_stories_by_trend_interest(feed_entries, combined_trend_signals)
     # Rank editorial opportunities using trend overlap, freshness and public impact.
     # This is a prioritization heuristic, not a prediction or guarantee of virality.
@@ -2643,6 +2647,7 @@ def main():
                     video_path=video_asset,
                     headline=weather_headline,
                     source_url=weather["source"],
+                    script_text=weather_script,
                     index=0,
                     contains_synthetic_media=False,
                     publish_immediately=True
@@ -2971,6 +2976,7 @@ PUBLISHER MATERIAL:
                             video_path=VIDEO_DIR / f"news_{next_index:02}.mp4",
                             headline=video_title,
                             source_url=link,
+                            script_text=script,
                             index=video_count,
                             contains_synthetic_media=any(
                                 VIDEO_DIR.glob(f"ai_visual_{next_index:02}_*.jpg")
@@ -2990,6 +2996,7 @@ PUBLISHER MATERIAL:
                             "video_file": str((VIDEO_DIR / f"news_{next_index:02}.mp4").as_posix()),
                             "headline": video_title,
                             "source_url": link,
+                            "script_text": script,
                             "contains_synthetic_media": any(
                                 VIDEO_DIR.glob(f"ai_visual_{next_index:02}_*.jpg")
                             ),
@@ -3071,6 +3078,7 @@ PUBLISHER MATERIAL:
                         video_path=weather_video,
                         headline=weather_headline,
                         source_url=weather["source"],
+                        script_text=weather_script,
                         index=video_count,
                         contains_synthetic_media=False
                     )
