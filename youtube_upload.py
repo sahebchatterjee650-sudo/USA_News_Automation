@@ -192,7 +192,7 @@ def first_future_publish_time():
     return selected
 
 
-def upload_video(video_path, headline, source_url="", index=0, contains_synthetic_media=False, publish_immediately=False):
+def upload_video(video_path, headline, source_url="", index=0, contains_synthetic_media=False, publish_immediately=False, script_text=""):
     global _first_publish_time
     path = Path(video_path)
     if not path.exists() or path.stat().st_size < 100_000:
@@ -249,19 +249,79 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
         if len(topic_hashtags) >= 2:
             break
 
-    description = (
-        f"{title}\n\n"
-        "A concise, source-based news briefing with clear context and why it matters. "
-        "Subscribe to Digital Orbit for clear, useful US news explainers.\n\n"
-        + (f"Original reporting / source: {source_url}\n\n" if source_url else "")
-        + "Subscribe to Digital Orbit for clear, concise US and world news updates.\n"
-        + " ".join(["#Shorts", "#USNews"] + topic_hashtags)
-    )
+    # Build topic-specific SEO from the actual narration and factual headline.
+    # Never inject unrelated trending keywords or misleading hashtags.
+    script_clean = " ".join((script_text or "").split())
+    summary = script_clean[:420].rsplit(" ", 1)[0] if len(script_clean) > 420 else script_clean
+    if len(title) < 20:
+        title = title.rstrip(" .-|") + " | Explained"
+    primary_terms = []
+    for word in re.findall(r"[A-Za-z0-9]{3,}", title):
+        candidate = word.lower()
+        if candidate not in stop and candidate not in [x.lower() for x in primary_terms]:
+            primary_terms.append(word)
+    script_terms = []
+    for word in re.findall(r"[A-Za-z0-9]{3,}", script_clean):
+        candidate = word.lower()
+        if candidate not in stop and candidate not in [x.lower() for x in script_terms]:
+            script_terms.append(word)
+    keyword_phrases = []
+    title_words = re.findall(r"[A-Za-z0-9]{2,}", title)
+    for width in (2, 3):
+        for start in range(max(0, len(title_words) - width + 1)):
+            phrase = " ".join(title_words[start:start + width]).strip()
+            if len(phrase) >= 7 and phrase.lower() not in [x.lower() for x in keyword_phrases]:
+                keyword_phrases.append(phrase)
+            if len(keyword_phrases) >= 6:
+                break
+        if len(keyword_phrases) >= 6:
+            break
+    all_tags = ["Digital Orbit", "US News", "US current events", "News explainer", "News briefing"]
+    all_tags.extend(keyword_phrases)
+    all_tags.extend(primary_terms[:8])
+    all_tags.extend(script_terms[:8])
+    all_tags = list(dict.fromkeys(x.strip() for x in all_tags if x.strip()))[:20]
 
-    all_tags = ["Digital Orbit", "US News", "US current events", "News Shorts", "News Briefing"]
-    all_tags.extend(topic_phrases)
-    all_tags.extend(topic_tags)
+    topic_hashtags = []
+    for word in primary_terms[:3]:
+        candidate = re.sub(r"[^A-Za-z0-9]", "", word)
+        if len(candidate) >= 4:
+            hashtag = "#" + candidate
+            if hashtag.lower() not in [x.lower() for x in topic_hashtags]:
+                topic_hashtags.append(hashtag)
+    hashtags = ["#USNews", "#DigitalOrbit", "#Shorts"] + topic_hashtags[:2]
+    description_parts = [
+        title,
+        "",
+        f"{title} — a concise, source-based US news explainer from Digital Orbit.",
+    ]
+    if summary:
+        description_parts.extend(["", "In this video: " + summary])
+    if source_url:
+        description_parts.extend(["", "Source and further reading: " + source_url])
+    description_parts.extend([
+        "",
+        "Digital Orbit explains important US and world developments with clear context and verified reporting.",
+        "",
+        " ".join(hashtags),
+    ])
+    description = "\\n".join(description_parts)
 
+    # Fail closed on empty or mismatched upload metadata.
+    if not 20 <= len(title) <= 100:
+        raise RuntimeError("SHORTS SEO GATE FAILED: title must be 20-100 characters.")
+    if len(description) < 180:
+        raise RuntimeError("SHORTS SEO GATE FAILED: description must be at least 180 characters.")
+    if len(all_tags) < 5:
+        raise RuntimeError("SHORTS SEO GATE FAILED: at least 5 relevant tags are required.")
+    if primary_terms and not any(term.lower() in description.lower() for term in primary_terms[:3]):
+        raise RuntimeError("SHORTS SEO GATE FAILED: primary title keyword missing from description.")
+    print("SHORTS SEO GATE PASS:", json.dumps({
+        "title_chars": len(title),
+        "description_chars": len(description),
+        "tags": len(all_tags),
+        "hashtags": len(hashtags),
+    }))
     # Keep the existing private-then-scheduled publication model.
     # Breaking items receive the earliest safe slot without changing visibility permissions.
     status_payload = {
