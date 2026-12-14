@@ -287,6 +287,66 @@ def check_dvids(results):
         record(results, "DVIDS Live API", "ERROR", type(exc).__name__)
 
 
+def check_new_public_sources(results):
+    """Read-only smoke checks for the newly integrated official news sources."""
+    checks = (
+        (
+            "NWS active alerts API",
+            "https://api.weather.gov/alerts/active",
+            {"status": "actual", "limit": 1},
+            {"Accept": "application/geo+json"},
+            "features",
+        ),
+        (
+            "USGS earthquake GeoJSON",
+            "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson",
+            None,
+            {"Accept": "application/geo+json"},
+            "features",
+        ),
+        (
+            "FEMA OpenFEMA disaster declarations",
+            "https://www.fema.gov/api/open/v2/DisasterDeclarationsSummaries",
+            {"$top": "1", "$orderby": "declarationDate desc"},
+            {"Accept": "application/json"},
+            "DisasterDeclarationsSummaries",
+        ),
+    )
+    for name, url, params, headers, collection_key in checks:
+        try:
+            payload = request_json(url, params=params, headers=headers)
+            rows = payload.get(collection_key)
+            if not isinstance(rows, list):
+                raise ValueError("Expected collection was not returned.")
+            record(results, name, "PASS", f"Endpoint reachable; sample records returned: {len(rows)}.")
+        except requests.HTTPError as exc:
+            code = getattr(exc.response, "status_code", "HTTP_ERROR")
+            record(results, name, f"HTTP_{code}", "Official public-data endpoint rejected the request.")
+        except (requests.RequestException, ValueError) as exc:
+            record(results, name, "ERROR", type(exc).__name__)
+
+    for name, url in (
+        ("CISA cybersecurity alerts RSS", "https://www.cisa.gov/cybersecurity-advisories/alerts.xml"),
+        ("GovInfo Federal Register RSS", "https://www.govinfo.gov/rss/fr-bulkdata.xml"),
+    ):
+        try:
+            response = requests.get(
+                url,
+                headers={"User-Agent": USER_AGENT, "Accept": "application/rss+xml, application/atom+xml, application/xml"},
+                timeout=TIMEOUT,
+            )
+            response.raise_for_status()
+            body = response.text[:20000].lower()
+            if not any(marker in body for marker in ("<rss", "<feed", "<rdf:rdf")):
+                raise ValueError("Response did not look like an RSS/Atom feed.")
+            record(results, name, "PASS", "Feed endpoint reachable and returned an RSS/Atom document.")
+        except requests.HTTPError as exc:
+            code = getattr(exc.response, "status_code", "HTTP_ERROR")
+            record(results, name, f"HTTP_{code}", "Official feed endpoint rejected the request.")
+        except (requests.RequestException, ValueError) as exc:
+            record(results, name, "ERROR", type(exc).__name__)
+
+
 def main():
     results = []
     for name, checker in (
@@ -299,6 +359,7 @@ def main():
         ("YouTube Data", check_youtube_data),
         ("YouTube Analytics", check_youtube_analytics),
         ("DVIDS", check_dvids),
+        ("new official public sources", check_new_public_sources),
     ):
         try:
             checker(results)
@@ -341,6 +402,7 @@ def main():
         "",
         "## Notes",
         "- A passing model catalogue check verifies API authentication and model discovery, not billable inference generation.",
+        "- NWS, USGS, FEMA, CISA and GovInfo checks are read-only endpoint/feed checks; they do not publish or download video media.",
         "- Kimi is checked using its read-only model catalogue endpoint only. It is not activated as a content-generation fallback because inference may incur account charges.",
         "- Hugging Face Space metadata is checked without consuming ZeroGPU inference quota.",
     ])
