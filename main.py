@@ -264,7 +264,11 @@ def fetch_multi_source_news():
     headers = {"User-Agent": "DigitalOrbitNewsBot/1.2 (news research; contact via channel profile)"}
     for source_name, feed_url in RSS_FEEDS:
         try:
-            response = request_with_backoff(feed_url, headers=headers, timeout=18, attempts=3)
+            feed_headers = headers
+            if source_name.startswith("CISA"):
+                # CISA's public RSS endpoint rejects some non-browser bot user agents.
+                feed_headers = {"User-Agent": "Mozilla/5.0 (compatible; DigitalOrbitNewsBot/1.2)"}
+            response = request_with_backoff(feed_url, headers=feed_headers, timeout=18, attempts=3)
             parsed = feedparser.parse(response.content)
             source_entries = parsed.entries or []
             print("RSS source:", source_name, "| stories:", len(source_entries))
