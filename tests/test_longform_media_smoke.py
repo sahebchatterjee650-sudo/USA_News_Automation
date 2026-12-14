@@ -38,8 +38,8 @@ Dialogue: 0,0:00:00.00,0:00:07.00,Default,,0,0,0,,{\\an5\\pos(540,1510)}DIGITAL 
 
     def test_workflow_has_upload_gates_and_artifacts(self):
         workflow=Path(".github/workflows/longform-daily.yml").read_text(encoding="utf-8")
-        self.assertIn("LONGFORM_UPLOAD_ENABLED: \\"true\\"",workflow)
-        self.assertIn("LONGFORM_SHORTS_UPLOAD_ENABLED: \\"true\\"",workflow)
+        self.assertIn('LONGFORM_UPLOAD_ENABLED: "true"',workflow)
+        self.assertIn('LONGFORM_SHORTS_UPLOAD_ENABLED: "true"',workflow)
         self.assertIn("analytics_feedback.py",workflow)
         self.assertIn("shorts_from_longform.py",workflow)
         self.assertIn("longform_output/shorts/*.mp4",workflow)
