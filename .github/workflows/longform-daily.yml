@@ -62,6 +62,7 @@ jobs:
             longform_output/*.mp4
             longform_output/*.json
             longform_output/*.mp3
+            longform_output/*.srt
             longform_output/*.jpg
           if-no-files-found: ignore
           retention-days: 14
