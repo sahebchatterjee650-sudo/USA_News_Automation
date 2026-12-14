@@ -1638,7 +1638,7 @@ def fetch_dvids_video_for_story(headline, summary, index):
     ]
     queries = []
     for value in query_candidates:
-        value = re.sub(r"\\s+", " ", value).strip()
+        value = re.sub(r"\s+", " ", value).strip()
         if value and value.lower() not in [q.lower() for q in queries]:
             queries.append(value)
     headers = {"Accept": "application/json", "User-Agent": "DigitalOrbit-DVIDS-Video/1.0"}
