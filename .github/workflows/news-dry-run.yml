@@ -73,3 +73,5 @@ jobs:
             output_videos/upload_pending.json
           if-no-files-found: warn
           retention-days: 7
+
+# Manual validation trigger: safe dry-run only; YouTube upload remains disabled.
