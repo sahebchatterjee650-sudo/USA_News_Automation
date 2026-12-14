@@ -39,6 +39,12 @@ jobs:
           python -m py_compile longform_daily.py youtube_upload.py
           ffmpeg -version
           ffprobe -version
+      - name: Build read-only YouTube Analytics feedback
+        continue-on-error: true
+        env:
+          YOUTUBE_TOKEN_JSON: \${{ secrets.YOUTUBE_TOKEN_JSON }}
+          YOUTUBE_ANALYTICS_TOKEN_JSON: \${{ secrets.YOUTUBE_ANALYTICS_TOKEN_JSON }}
+        run: python -u analytics_feedback.py
       - name: Generate and schedule videos from verified official sources
         env:
           GOOGLE_API_KEY_1: ${{ secrets.GOOGLE_API_KEY_1 }}
@@ -53,6 +59,17 @@ jobs:
           LONGFORM_MAX_DOWNLOAD_MB: "400"
           PYTHONUNBUFFERED: "1"
         run: python -u longform_daily.py
+      - name: Create and schedule two Shorts per approved long-form video
+        if: success()
+        env:
+          GOOGLE_API_KEY_1: \${{ secrets.GOOGLE_API_KEY_1 }}
+          GOOGLE_API_KEY_2: \${{ secrets.GOOGLE_API_KEY_2 }}
+          GOOGLE_API_KEY_3: \${{ secrets.GOOGLE_API_KEY_3 }}
+          GOOGLE_API_KEY: \${{ secrets.GOOGLE_API_KEY }}
+          YOUTUBE_TOKEN_JSON: \${{ secrets.YOUTUBE_TOKEN_JSON }}
+          LONGFORM_SHORTS_UPLOAD_ENABLED: "true"
+          PYTHONUNBUFFERED: "1"
+        run: python -u shorts_from_longform.py
       - name: Save long-form videos and reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -64,5 +81,11 @@ jobs:
             longform_output/*.mp3
             longform_output/*.srt
             longform_output/*.jpg
+            longform_output/shorts/*.mp4
+            longform_output/shorts/*.json
+            longform_output/shorts/*.mp3
+            longform_output/shorts/*.ass
+            longform_output/analytics_feedback.json
+            longform_output/analytics_feedback.md
           if-no-files-found: ignore
           retention-days: 14
