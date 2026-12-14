@@ -297,7 +297,7 @@ def render(source,item,clips,narration):
     if not audio.exists() or audio.stat().st_size<1000:
         raise RuntimeError("Mandatory long-form voiceover file missing or too small.")
     captions=OUT/f"{source}_{slug}.srt"
-    sentences=[x.strip() for x in re.split(r"(?<=[.!?])\\s+",narration) if x.strip()]
+    sentences=[x.strip() for x in re.split(r"(?<=[.!?])\s+",narration) if x.strip()]
     chunks=[]; current=[]
     for sentence in sentences:
         if current and len(" ".join(current+[sentence]).split())>16:
@@ -312,9 +312,9 @@ def render(source,item,clips,narration):
     blocks=[]
     for i,(chunk,weight) in enumerate(zip(chunks,weights),1):
         end=total if i==len(chunks) else cursor+total*weight/total_words
-        blocks.append(f"{i}\\n{stamp(cursor)} --> {stamp(end)}\\n{chunk}\\n")
+        blocks.append(f"{i}\n{stamp(cursor)} --> {stamp(end)}\n{chunk}\n")
         cursor=end
-    captions.write_text("\\n".join(blocks),encoding="utf-8")
+    captions.write_text("\n".join(blocks),encoding="utf-8")
     subtitle_filter="subtitles="+captions.resolve().as_posix()
     subprocess.run(base+["-i",str(audio),"-map","0:v:0","-map","1:a:0","-vf",subtitle_filter,"-t",str(total),"-c:v","libx264","-preset","veryfast","-crf","22","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k","-movflags","+faststart",str(final)],check=True,capture_output=True,timeout=900)
     if not final.exists() or final.stat().st_size<100000: raise RuntimeError("Rendered video missing or too small.")
