@@ -47,6 +47,12 @@ RSS_FEEDS = [
     # Official US labor-market sources: government announcements and measured employment data.
     ("US Department of Labor", "https://www.dol.gov/rss/releases.xml"),
     ("US Bureau of Labor Statistics", "https://www.bls.gov/feed/bls_latest.rss"),
+    # Official US public-safety and cyber sources. These are evidence sources, not trend signals.
+    ("CISA Cybersecurity Alerts", "https://www.cisa.gov/cybersecurity-advisories/alerts.xml"),
+    ("CISA Analysis Reports", "https://www.cisa.gov/cybersecurity-advisories/all.xml"),
+    ("GovInfo Federal Register", "https://www.govinfo.gov/rss/fr-bulkdata.xml"),
+    # USGS Atom feed is parsed by feedparser like RSS; US-only geographic filtering is applied below.
+    ("USGS M4.5+ Earthquakes", "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.atom"),
 ]
 
 # Corrected Gemini model
@@ -254,9 +260,9 @@ def generate_script(keys, prompt):
 
 
 def fetch_multi_source_news():
-    """Collect recent candidate stories from several established US news feeds."""
+    """Collect recent candidate stories from publisher RSS and official US data APIs."""
     entries = []
-    headers = {"User-Agent": "Mozilla/5.0 (compatible; DigitalOrbitNewsBot/1.2)"}
+    headers = {"User-Agent": "DigitalOrbitNewsBot/1.2 (news research; contact via channel profile)"}
     for source_name, feed_url in RSS_FEEDS:
         try:
             response = request_with_backoff(feed_url, headers=headers, timeout=18, attempts=3)
@@ -269,6 +275,84 @@ def fetch_multi_source_news():
                 entries.append(item)
         except Exception as error:
             print("RSS source unavailable:", source_name, str(error)[:180])
+
+    # NWS active alerts: only actual, high-severity alerts are editorial candidates.
+    try:
+        response = request_with_backoff(
+            "https://api.weather.gov/alerts/active",
+            headers={"User-Agent": "DigitalOrbitNewsBot/1.2 (news research)", "Accept": "application/geo+json"},
+            timeout=18, attempts=2
+        )
+        features = response.json().get("features") or []
+        accepted = 0
+        for feature in features:
+            props = feature.get("properties") or {}
+            if props.get("status") != "Actual" or props.get("messageType") not in ("Alert", "Update"):
+                continue
+            if props.get("severity") not in ("Extreme", "Severe") or props.get("urgency") not in ("Immediate", "Expected"):
+                continue
+            title = (props.get("headline") or props.get("event") or "").strip()
+            if not title:
+                continue
+            area = (props.get("areaDesc") or "").strip()
+            description = (props.get("description") or "").strip()
+            instruction = (props.get("instruction") or "").strip()
+            published_dt = props.get("sent") or props.get("effective") or props.get("onset")
+            parsed_time = None
+            if published_dt:
+                try:
+                    from datetime import datetime
+                    parsed_time = time.gmtime(datetime.fromisoformat(published_dt.replace("Z", "+00:00")).timestamp())
+                except Exception:
+                    parsed_time = None
+            entries.append({
+                "title": title[:240],
+                "summary": (f"Official National Weather Service alert. Affected area: {area}. "
+                            f"{description} {instruction}").strip()[:5000],
+                "link": props.get("web") or feature.get("id") or "https://www.weather.gov/",
+                "published": published_dt or "",
+                "published_parsed": parsed_time,
+                "_digital_orbit_source": "NOAA / National Weather Service",
+            })
+            accepted += 1
+        print("NWS official high-severity alerts:", accepted, "of", len(features))
+    except Exception as error:
+        print("NWS alerts unavailable:", type(error).__name__, str(error)[:180])
+
+    # FEMA disaster declarations: only newly declared US incidents enter the news pool.
+    try:
+        from datetime import datetime, timedelta, timezone
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%S.000z")
+        payload = requests.get(
+            "https://www.fema.gov/api/open/v2/DisasterDeclarationsSummaries",
+            params={"$filter": f"declarationDate ge '{cutoff}'", "$orderby": "declarationDate desc", "$top": "20"},
+            headers=headers, timeout=18
+        )
+        payload.raise_for_status()
+        records = payload.json().get("Disaster、
+DeclarationsSummaries") or payload.json().get("DisasterDeclarationsSummaries") or []
+        for item in records:
+            state = (item.get("state") or "").strip()
+            title = (item.get("declarationTitle") or item.get("incidentType") or "disaster").strip()
+            area = (item.get("designatedArea") or "").strip()
+            date_value = item.get("declarationDate") or ""
+            parsed_time = None
+            if date_value:
+                try:
+                    parsed_time = time.gmtime(datetime.fromisoformat(date_value.replace("Z", "+00:00")).timestamp())
+                except Exception:
+                    pass
+            entries.append({
+                "title": f"FEMA declares {title} disaster in {state}".strip(),
+                "summary": f"FEMA disaster declaration. Incident: {title}. State: {state}. Designated area: {area}. Verify declaration details on FEMA's official record.",
+                "link": "https://www.fema.gov/disaster/" + str(item.get("disasterNumber") or ""),
+                "published": date_value,
+                "published_parsed": parsed_time,
+                "_digital_orbit_source": "FEMA OpenFEMA",
+            })
+        print("FEMA recent disaster declarations:", len(records))
+    except Exception as error:
+        print("FEMA declarations unavailable:", type(error).__name__, str(error)[:180])
 
     def published_key(item):
         parsed_time = item.get("published_parsed") or item.get("updated_parsed")
