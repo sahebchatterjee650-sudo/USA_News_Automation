@@ -242,7 +242,7 @@ def rights_check(item):
         if not item.get("credit"):
             log("DVIDS","rights gate: missing attribution; skipped")
             return False
-        if not re.search(r"public domain|u\\.?s\\.? government work|united states government work|no known restrictions|government-produced",rights,re.I):
+        if not re.search(r"public domain|u\.?s\.? government work|united states government work|no known restrictions|government-produced",rights,re.I):
             log("DVIDS","rights gate: no explicit asset-level public-domain/government-use clearance; skipped")
             return False
     if item.get("source")=="NPS":
