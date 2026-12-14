@@ -402,13 +402,35 @@ def create(source,items,offset):
     # Build factual, topic-specific SEO metadata before any upload.
     title=item["title"].strip()[:95]
     source_terms=list(dict.fromkeys(re.findall(r"[A-Za-z0-9]{3,}",title.lower())))
-    tags=list(dict.fromkeys(["Digital Orbit",source,"official source","explained","documentary","science news"]+source_terms))[:15]
+    # tags are assembled below from the title and official source description.
     credits="\n".join(f"- {x['title']} | {x['url']} | {x['credit']}" for x in sources)
-    desc=(f"{title}\n\nDigital Orbit presents a detailed, source-based explainer about {title}. "
-          f"This long-form video explores the verified {source} material, provides useful context, "
-          f"and explains why this subject matters.\n\nOfficial source: {item.get('url','')}\n\n"
-          f"Footage sources and credits:\n{credits}\n\n"
-          f"#DigitalOrbit #{source} #Explained #Documentary")
+    source_detail=clean(item.get("description",""))
+    narration_detail=clean(narration) if narration else ""
+    topic_detail=(narration_detail or source_detail)[:1100]
+    keyword_words=list(dict.fromkeys(re.findall(r"[A-Za-z0-9]{3,}",(title+" "+source_detail[:1200]).lower())))
+    keyword_phrases=[]
+    title_words=re.findall(r"[A-Za-z0-9]{2,}",title)
+    for width in (2,3):
+        for start in range(max(0,len(title_words)-width+1)):
+            phrase=" ".join(title_words[start:start+width])
+            if len(phrase)>=7 and phrase.lower() not in [x.lower() for x in keyword_phrases]:
+                keyword_phrases.append(phrase)
+            if len(keyword_phrases)>=6: break
+        if len(keyword_phrases)>=6: break
+    tags=list(dict.fromkeys(["Digital Orbit",source,"official "+source+" footage",
+        "science and technology","documentary explainer","space and science"]+
+        keyword_phrases+keyword_words[:10]))[:20]
+    desc=(f"{title}\n\n"
+          f"What is happening, what the official source confirms, and the context behind this story. "
+          f"Digital Orbit brings together relevant {source} material to help viewers understand "
+          f"the subject clearly, with source details and footage credits included below.\n\n"
+          f"IN THIS VIDEO\n{topic_detail}\n\n"
+          f"WHY WATCH\nA focused, source-based explainer with relevant footage, clear context, "
+          f"and no unsupported claims.\n\n"
+          f"OFFICIAL SOURCE / FURTHER READING\n{item.get('url','')}\n\n"
+          f"FOOTAGE SOURCES AND CREDITS\n{credits}\n\n"
+          f"Subscribe to Digital Orbit for more carefully sourced documentaries and explainers.\n\n"
+          f"#DigitalOrbit #{source} #Explained #Documentary #Science")
     if not (20 <= len(title) <= 100 and len(desc) >= 200 and len(tags) >= 5 and "#DigitalOrbit" in desc):
         raise RuntimeError("SEO GATE FAILED: title/description/tags/hashtags incomplete; upload blocked.")
     log("LONG-FORM SEO GATE PASS",json.dumps({"title_chars":len(title),"description_chars":len(desc),"tags":len(tags)}))
