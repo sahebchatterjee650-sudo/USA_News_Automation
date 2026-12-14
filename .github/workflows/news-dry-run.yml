@@ -48,7 +48,7 @@ jobs:
           python -m pip install -r requirements.txt
       - name: Verify dry-run code
         run: |
-          python -m py_compile main.py news_quality_gate.py growth_quality.py youtube_upload.py
+          python -m py_compile main.py trend_scanner.py news_quality_gate.py growth_quality.py youtube_upload.py
       - name: Render one verified Short (upload is disabled)
         env:
           GOOGLE_API_KEY_1: ${{ secrets.GOOGLE_API_KEY_1 }}
