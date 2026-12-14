@@ -36,7 +36,7 @@ jobs:
           python -m pip install -r requirements.txt
       - name: Verify long-form code
         run: |
-          python -m py_compile longform_daily.py youtube_upload.py
+          python -m py_compile longform_daily.py shorts_from_longform.py analytics_feedback.py youtube_upload.py
           ffmpeg -version
           ffprobe -version
       - name: Build read-only YouTube Analytics feedback
