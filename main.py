@@ -1626,25 +1626,51 @@ def fetch_dvids_video_for_story(headline, summary, index):
         print("DVIDS video search skipped: no useful headline terms.")
         return None
 
-    query = " ".join(list(sorted(terms))[:7])
+    # Search several natural query variants. The previous alphabetically sorted
+    # seven-word query often produced poor matches for specific news stories.
+    headline_words = re.findall(r"[A-Za-z0-9]{3,}", headline or "")
+    summary_words = re.findall(r"[A-Za-z0-9]{3,}", (summary or "")[:900])
+    query_candidates = [
+        " ".join(headline_words[:5]),
+        " ".join(headline_words[-4:]),
+        " ".join(summary_words[:5]),
+        " ".join(list(terms)[:5]),
+    ]
+    queries = []
+    for value in query_candidates:
+        value = re.sub(r"\\s+", " ", value).strip()
+        if value and value.lower() not in [q.lower() for q in queries]:
+            queries.append(value)
     headers = {"Accept": "application/json", "User-Agent": "DigitalOrbit-DVIDS-Video/1.0"}
-    try:
-        response = requests.get(
-            f"{DVIDS_API_BASE}/search",
-            params={
-                "api_key": api_key, "q": query, "type": "video",
-                "max_results": 12, "sort": "publishdate", "sortdir": "desc",
-                "short_description_length": 220
-            },
-            headers=headers, timeout=(10, 25)
-        )
-        response.raise_for_status()
-        payload = response.json()
-        if payload.get("errors"):
-            raise ValueError("DVIDS search returned an API error.")
-        results = payload.get("results") or []
-    except Exception as error:
-        print("DVIDS video search unavailable:", type(error).__name__, str(error)[:180])
+    results = []
+    seen_ids = set()
+    for query in queries[:4]:
+        try:
+            response = requests.get(
+                f"{DVIDS_API_BASE}/search",
+                params={
+                    "api_key": api_key, "q": query, "type": "video",
+                    "max_results": 15, "sort": "publishdate", "sortdir": "desc",
+                    "short_description_length": 300
+                },
+                headers=headers, timeout=(10, 25)
+            )
+            response.raise_for_status()
+            payload = response.json()
+            if payload.get("errors"):
+                print("DVIDS search query rejected:", query)
+                continue
+            for item in payload.get("results") or []:
+                if not isinstance(item, dict):
+                    continue
+                identity = str(item.get("id") or "")
+                if identity and identity not in seen_ids:
+                    seen_ids.add(identity)
+                    results.append(item)
+        except Exception as error:
+            print("DVIDS search variant unavailable:", query, type(error).__name__, str(error)[:120])
+    if not results:
+        print("DVIDS video search unavailable: no candidates returned from query variants.")
         return None
 
     story_terms = _dvids_terms(headline + " " + (summary or "")[:1200])
@@ -1662,12 +1688,12 @@ def fetch_dvids_video_for_story(headline, summary, index):
         overlap = len(story_terms & asset_terms) / max(1, len(story_terms))
         title_overlap = len(_dvids_terms(item.get("title", "")) & story_terms)
         score = overlap + min(title_overlap, 3) * 0.06
-        if score >= 0.18:
+        if score >= 0.12:
             ranked.append((score, item))
     ranked.sort(key=lambda row: row[0], reverse=True)
 
     if not ranked:
-        print("DVIDS video search: no sufficiently relevant video match; using existing visual sources.")
+        print("DVIDS video search: no relevant match after", len(queries), "query variants; using licensed image/stock fallbacks.")
         return None
 
     score, candidate = ranked[0]
@@ -2235,8 +2261,108 @@ def split_script_for_visuals(script, max_segments=5):
     from news_quality_gate import split_visual_segments
     return split_visual_segments(script, max_segments)
 
+def _save_stock_photo(image_url, path, headers, min_width=500, min_height=300):
+    """Download and validate a provider-returned photo before using it in a video."""
+    response = requests.get(image_url, headers=headers, timeout=(10, 25), stream=True)
+    response.raise_for_status()
+    content = bytearray()
+    for chunk in response.iter_content(chunk_size=256 * 1024):
+        if not chunk:
+            continue
+        content.extend(chunk)
+        if len(content) > 15 * 1024 * 1024:
+            raise ValueError("Photo exceeded the 15 MB safety limit.")
+    image = Image.open(BytesIO(content)).convert("RGB")
+    if image.width < min_width or image.height < min_height:
+        raise ValueError("Photo resolution is too small.")
+    image.save(path, "JPEG", quality=91, optimize=True)
+    return path
+
+
+def download_pexels_visual(headline, segment, index, visual_no):
+    """Optional Pexels image search. Requires a user-configured free API key."""
+    key = os.getenv("PEXELS_API_KEY", "").strip()
+    if not key:
+        return None
+    query = clean_image_query(segment, headline)[:180]
+    headers = {"Authorization": key, "User-Agent": "DigitalOrbitNewsBot/1.5"}
+    try:
+        response = requests.get(
+            "https://api.pexels.com/v1/search",
+            params={"query": query, "per_page": 8, "orientation": "landscape"},
+            headers=headers, timeout=(10, 20),
+        )
+        response.raise_for_status()
+        for photo in response.json().get("photos", []):
+            src = photo.get("src") or {}
+            image_url = src.get("large") or src.get("large2x") or src.get("original")
+            if not image_url:
+                continue
+            try:
+                path = VIDEO_DIR / f"story_{index:02}_pexels_{visual_no:02}.jpg"
+                _save_stock_photo(image_url, path, {"User-Agent": "DigitalOrbitNewsBot/1.5"})
+                IMAGE_ATTRIBUTIONS.append(
+                    f"Pexels photo | {photo.get('photographer', 'Photographer not listed')} | "
+                    f"{photo.get('url', '')} | Pexels License"
+                )
+                print("Pexels licensed visual selected:", visual_no, photo.get("id"))
+                return path
+            except Exception as error:
+                print("Pexels candidate rejected:", str(error)[:140])
+    except Exception as error:
+        print("Pexels image search unavailable:", type(error).__name__, str(error)[:160])
+    return None
+
+
+def download_pixabay_visual(headline, segment, index, visual_no):
+    """Optional Pixabay image search. Requires a user-configured free API key."""
+    key = os.getenv("PIXABAY_API_KEY", "").strip()
+    if not key:
+        return None
+    query = clean_image_query(segment, headline)[:180]
+    try:
+        response = requests.get(
+            "https://pixabay.com/api/",
+            params={
+                "key": key, "q": query, "image_type": "photo",
+                "orientation": "horizontal", "safesearch": "true",
+                "per_page": 8, "editors_choice": "false",
+            },
+            headers={"User-Agent": "DigitalOrbitNewsBot/1.5"},
+            timeout=(10, 20),
+        )
+        response.raise_for_status()
+        for photo in response.json().get("hits", []):
+            image_url = photo.get("largeImageURL") or photo.get("webformatURL")
+            if not image_url:
+                continue
+            try:
+                path = VIDEO_DIR / f"story_{index:02}_pixabay_{visual_no:02}.jpg"
+                _save_stock_photo(image_url, path, {"User-Agent": "DigitalOrbitNewsBot/1.5"})
+                IMAGE_ATTRIBUTIONS.append(
+                    f"Pixabay photo | {photo.get('user', 'Creator not listed')} | "
+                    f"{photo.get('pageURL', '')} | Pixabay Content License"
+                )
+                print("Pixabay licensed visual selected:", visual_no, photo.get("id"))
+                return path
+            except Exception as error:
+                print("Pixabay candidate rejected:", str(error)[:140])
+    except Exception as error:
+        print("Pixabay image search unavailable:", type(error).__name__, str(error)[:160])
+    return None
+
+
 def download_visual_for_segment(headline, segment, index, visual_no):
     global OPENVERSE_RATE_LIMITED
+    # Prefer relevant, licensed stock photos when their optional free API keys exist.
+    # Missing keys simply skip these providers; no paid service is activated.
+    for provider in (download_pexels_visual, download_pixabay_visual):
+        try:
+            stock_path = provider(headline, segment, index, visual_no)
+            if stock_path and Path(stock_path).exists():
+                return stock_path
+        except Exception as error:
+            print("Optional stock visual provider failed:", type(error).__name__, str(error)[:140])
     if OPENVERSE_RATE_LIMITED:
         print("Openverse segment search skipped: this run has already hit its rate limit.")
         return None
