@@ -445,12 +445,31 @@ def main():
         ("NASA",get_nasa()),("DVIDS",get_dvids()),
         ("CDC",get_cdc()),("NPS",get_nps()),("LOC",get_loc())
     ]
+    # Hard cap the production target at two long-form videos per daily run.
+    # NASA and DVIDS are preferred; CDC, NPS and LOC are fallback sources only.
+    try:
+        daily_target = max(1, min(2, int(os.getenv("LONGFORM_DAILY_TARGET", "2"))))
+    except (TypeError, ValueError):
+        daily_target = 2
     results=[]
+    attempted_sources=[]
     for i,(s,items) in enumerate(source_sets):
+        if len(results) >= daily_target:
+            log("Daily long-form target reached; remaining sources are fallback-only and will not be processed.")
+            break
+        attempted_sources.append(s)
         try:
-            x=create(s,items,i*15)
+            x=create(s,items,len(results)*15)
             if x: results.append(x)
         except Exception as e: log(s,"pipeline safely failed",type(e).__name__,str(e)[:220])
-    (OUT/"daily_report.json").write_text(json.dumps({"date_utc":datetime.now(timezone.utc).isoformat(),"videos":results,"target":"NASA, DVIDS, CDC, NPS and Library of Congress; sources may safely skip when no verified direct video or rights"},indent=2))
-    log("Finished:",len(results),"of 2 target videos.")
+    report={
+        "date_utc":datetime.now(timezone.utc).isoformat(),
+        "videos":results,
+        "video_count":len(results),
+        "daily_target":daily_target,
+        "attempted_sources":attempted_sources,
+        "target":"Up to two long-form videos; NASA/DVIDS preferred, CDC/NPS/LOC fallback. Rights and SEO gates may safely skip a source."
+    }
+    (OUT/"daily_report.json").write_text(json.dumps(report,indent=2))
+    log("Finished:",len(results),"of",daily_target,"target videos. No source is forced through rights or SEO gates.")
 if __name__=="__main__": main()
