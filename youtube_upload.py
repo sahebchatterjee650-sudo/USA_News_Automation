@@ -276,10 +276,23 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
                 break
         if len(keyword_phrases) >= 6:
             break
-    all_tags = ["Digital Orbit", "US News", "US current events", "News explainer", "News briefing"]
+    # Phrase-level search terms are more useful than repeating isolated words.
+    script_words = re.findall(r"[A-Za-z0-9]{3,}", script_clean)
+    narration_phrases = []
+    for width in (2, 3):
+        for start in range(max(0, len(script_words) - width + 1)):
+            phrase = " ".join(script_words[start:start + width]).strip()
+            if len(phrase) >= 8 and phrase.lower() not in [x.lower() for x in narration_phrases]:
+                narration_phrases.append(phrase)
+            if len(narration_phrases) >= 8:
+                break
+        if len(narration_phrases) >= 8:
+            break
+    all_tags = ["Digital Orbit", "US News", "US news today", "US current events", "News explainer"]
     all_tags.extend(keyword_phrases)
-    all_tags.extend(primary_terms[:8])
-    all_tags.extend(script_terms[:8])
+    all_tags.extend(narration_phrases)
+    all_tags.extend(primary_terms[:6])
+    all_tags.extend(script_terms[:6])
     all_tags = list(dict.fromkeys(x.strip() for x in all_tags if x.strip()))[:20]
 
     topic_hashtags = []
@@ -290,18 +303,31 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
             if hashtag.lower() not in [x.lower() for x in topic_hashtags]:
                 topic_hashtags.append(hashtag)
     hashtags = ["#USNews", "#DigitalOrbit", "#Shorts"] + topic_hashtags[:2]
+    # Write a viewer-first description: clear topic, useful context, narration-grounded
+    # keywords, a trustworthy source link, and one natural channel CTA.
     description_parts = [
         title,
         "",
-        f"{title} — a concise, source-based US news explainer from Digital Orbit.",
+        f"What happened in this story, what is confirmed, and why it matters. "
+        f"Digital Orbit breaks down {title.rstrip('.')} in clear, straightforward English.",
     ]
     if summary:
-        description_parts.extend(["", "In this video: " + summary])
-    if source_url:
-        description_parts.extend(["", "Source and further reading: " + source_url])
+        description_parts.extend([
+            "",
+            "WHAT YOU'LL LEARN",
+            summary,
+        ])
     description_parts.extend([
         "",
-        "Digital Orbit explains important US and world developments with clear context and verified reporting.",
+        "WHY IT MATTERS",
+        "Get the key facts, the people or institutions involved, and the important context "
+        "without the noise. This explainer is based on the reporting and source material linked below.",
+    ])
+    if source_url:
+        description_parts.extend(["", "SOURCE / FURTHER READING", source_url])
+    description_parts.extend([
+        "",
+        "Subscribe to Digital Orbit for clear, fact-focused US and world news explainers.",
         "",
         " ".join(hashtags),
     ])
