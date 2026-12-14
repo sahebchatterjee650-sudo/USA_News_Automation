@@ -388,6 +388,29 @@ def make_thumbnail(clip_path,item,output_path):
 def terms(value):
     stop={"the","and","for","with","from","this","that","into","over","after","before","your","you","are","was","were","has","have","news","video","official"}
     return {w for w in re.findall(r"[a-z0-9]{3,}",(value or "").lower()) if w not in stop}
+def analytics_topic_scores():
+    try:
+        data=json.loads((OUT/"analytics_feedback.json").read_text(encoding="utf-8"))
+        return {str(x.get("category")):float(x.get("score") or 0) for x in data.get("topic_performance",[])}
+    except Exception:
+        return {}
+
+def live_discovery_snapshot():
+    """Read discovery metadata only; never download, record, or republish a live stream."""
+    try:
+        data=json.loads(Path("output_videos/official_live_sources.json").read_text(encoding="utf-8"))
+        return {
+            "checked_at_utc":data.get("checked_at_utc"),
+            "live_video_count":data.get("live_video_count",0),
+            "upcoming_video_count":data.get("upcoming_video_count",0),
+            "sources":[{"provider":x.get("provider"),"status":x.get("status"),"url":x.get("url"),
+                        "live_items":[{"title":v.get("title"),"url":v.get("url"),"live_status":v.get("live_status")}
+                                      for v in x.get("live_items",[])]} for x in data.get("sources",[])],
+            "reuse_policy":"Discovery metadata only. Live streams are never downloaded or reused; archived footage requires asset-level rights clearance."
+        }
+    except Exception:
+        return {"available":False,"reuse_policy":"No live discovery report found; only independently rights-cleared published assets may be used."}
+
 def create(source,items,offset):
     candidates=[x for x in items if x["source"]==source and len(x["description"].split())>25]
     # NPS search can return B-roll records whose descriptions still contain
@@ -398,6 +421,12 @@ def create(source,items,offset):
         log("NPS candidates after full rights screening",len(candidates))
     candidates.sort(key=lambda x:x.get("date",""),reverse=True)
     if not candidates: log(source,"no factual source item"); return None
+    scores=analytics_topic_scores()
+    if scores:
+        from growth_quality import classify_topic
+        candidates.sort(key=lambda x:(scores.get(classify_topic(x.get("title",""),x.get("description",""))[0],0),
+                                      x.get("date","")),reverse=True)
+        log(source,"candidate ranking uses own-channel Analytics topic scores")
     item=candidates[0]
     topic=terms(item["title"]+" "+item["description"][:700])
     relevant=[]
@@ -459,13 +488,23 @@ def create(source,items,offset):
     if not (20 <= len(title) <= 100 and len(desc) >= 200 and len(tags) >= 5 and "#DigitalOrbit" in desc):
         raise RuntimeError("SEO GATE FAILED: title/description/tags/hashtags incomplete; upload blocked.")
     log("LONG-FORM SEO GATE PASS",json.dumps({"title_chars":len(title),"description_chars":len(desc),"tags":len(tags)}))
-    (video.with_suffix(".json")).write_text(json.dumps({"source":source,"title":title,"description":desc,"tags":tags,"seo_gate":"PASS","assets":sources},indent=2))
+    category=__import__("growth_quality").classify_topic(title,source_detail)[0]
+    (video.with_suffix(".json")).write_text(json.dumps({
+        "source":source,"title":title,"description":desc,"tags":tags,"seo_gate":"PASS",
+        "assets":sources,"narration":narration,
+        "live_discovery_context":live_discovery_snapshot(),
+        "analytics_topic_score":scores.get(category,0)
+    },indent=2))
     if os.getenv("LONGFORM_UPLOAD_ENABLED","false").lower()=="true":
         from youtube_upload import upload_long_video
         log("Upload result",upload_long_video(video,title,desc,item.get("url",""),"28" if source=="NASA" else "25",offset,thumbnail,tags))
     log(source,"rendered",video); return str(video)
 def main():
     for x in ("ffmpeg","ffprobe"): subprocess.run([x,"-version"],check=True,capture_output=True)
+    live_context=live_discovery_snapshot()
+    log("Official live discovery snapshot:",live_context.get("checked_at_utc","unavailable"),
+        "| confirmed live metadata items:",live_context.get("live_video_count",0),
+        "| policy: live streams are discovery-only; published assets require separate rights checks")
     source_sets=[
         ("NASA",get_nasa()),("DVIDS",get_dvids()),
         ("CDC",get_cdc()),("NPS",get_nps()),("LOC",get_loc())
