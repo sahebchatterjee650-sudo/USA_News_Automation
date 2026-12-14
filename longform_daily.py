@@ -237,6 +237,17 @@ def rights_check(item):
     if hit:
         log(item.get("source"),"rights gate: explicit restriction detected; skipped",hit)
         return False
+    if item.get("source")=="NASA":
+        rights=item.get("rights_note","")
+        if (not item.get("center") or
+                not item.get("url","").startswith("https://images.nasa.gov/details/") or
+                (rights and not re.search(r"public domain|no known restrictions",rights,re.I))):
+            log("NASA","rights gate: missing NASA asset identity/center or explicit restriction; skipped")
+            return False
+    if item.get("source")=="CDC":
+        if not item.get("credit") or not re.search(r"public domain",item.get("rights_note",""),re.I):
+            log("CDC","rights gate: explicit public-domain statement and CDC credit required")
+            return False
     if item.get("source")=="DVIDS":
         rights=item.get("rights_note","")
         if not item.get("credit"):
