@@ -46,7 +46,7 @@ jobs:
 
       - name: Validate Python files
         run: |
-          python -m py_compile main.py weather_report.py youtube_upload.py
+          python -m py_compile main.py trend_scanner.py weather_report.py youtube_upload.py
           python -c "import feedparser, edge_tts; from PIL import Image; print('Breaking-news dependencies ready.')"
 
       - name: Scan and publish one verified breaking story
