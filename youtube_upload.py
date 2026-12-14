@@ -430,6 +430,18 @@ def upload_long_video(video_path, headline, description, source_url="", category
     # 09:00, 13:00, and 17:00 ET, with videos in the same batch 15 minutes apart.
     now = datetime.now(ET)
     release_slots = (9, 13, 17)
+    # Use own-channel Analytics only when at least five measured uploads support a slot.
+    feedback_path=Path("longform_output/analytics_feedback.json")
+    try:
+        feedback=json.loads(feedback_path.read_text(encoding="utf-8"))
+        recommended=[int(x) for x in feedback.get("recommended_hours_et",[]) if 8<=int(x)<=22]
+        if recommended:
+            release_slots=tuple(recommended[:3])
+            print("LONG-FORM PUBLISH HOURS: using own-channel Analytics recommendations",release_slots)
+        else:
+            print("LONG-FORM PUBLISH HOURS: insufficient sample; using exploration defaults",release_slots)
+    except Exception:
+        print("LONG-FORM PUBLISH HOURS: Analytics unavailable; using defaults",release_slots)
     candidates = []
     for day_offset in range(0, 3):
         day = (now + timedelta(days=day_offset)).date()
