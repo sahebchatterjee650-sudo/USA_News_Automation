@@ -39,6 +39,8 @@ jobs:
           python -m py_compile longform_daily.py shorts_from_longform.py analytics_feedback.py youtube_upload.py
           ffmpeg -version
           ffprobe -version
+      - name: Refresh official live-source discovery metadata
+        run: python -u official_live_monitor.py
       - name: Build read-only YouTube Analytics feedback
         continue-on-error: true
         env:
@@ -88,5 +90,7 @@ jobs:
             longform_output/shorts/*.ass
             longform_output/analytics_feedback.json
             longform_output/analytics_feedback.md
+            output_videos/official_live_sources.json
+            output_videos/official_live_sources.md
           if-no-files-found: ignore
           retention-days: 14
