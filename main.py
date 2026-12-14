@@ -368,8 +368,7 @@ def fetch_multi_source_news():
             headers=headers, timeout=18
         )
         payload.raise_for_status()
-        records = payload.json().get("Disaster、
-DeclarationsSummaries") or payload.json().get("DisasterDeclarationsSummaries") or []
+        records = payload.json().get("DisasterDeclarationsSummaries") or []
         for item in records:
             state = (item.get("state") or "").strip()
             title = (item.get("declarationTitle") or item.get("incidentType") or "disaster").strip()
