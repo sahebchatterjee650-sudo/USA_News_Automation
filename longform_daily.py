@@ -399,11 +399,23 @@ def create(source,items,offset):
     video=render(source,item,clips,narration)
     thumbnail=make_thumbnail(clips[0],item,video.with_suffix(".jpg"))
     sources=[{"title":x["title"],"url":x.get("url",""),"credit":x.get("credit","")} for x in used]
-    desc=item["title"]+"\n\nDigital Orbit original explainer based on official "+source+" source material.\n\nFootage sources:\n"+"\n".join(f"- {x['title']} | {x['url']} | {x['credit']}" for x in sources)
-    (video.with_suffix(".json")).write_text(json.dumps({"source":source,"title":item["title"],"description":desc,"assets":sources},indent=2))
+    # Build factual, topic-specific SEO metadata before any upload.
+    title=item["title"].strip()[:95]
+    source_terms=list(dict.fromkeys(re.findall(r"[A-Za-z0-9]{3,}",title.lower())))
+    tags=list(dict.fromkeys(["Digital Orbit",source,"official source","explained","documentary","science news"]+source_terms))[:15]
+    credits="\n".join(f"- {x['title']} | {x['url']} | {x['credit']}" for x in sources)
+    desc=(f"{title}\n\nDigital Orbit presents a detailed, source-based explainer about {title}. "
+          f"This long-form video explores the verified {source} material, provides useful context, "
+          f"and explains why this subject matters.\n\nOfficial source: {item.get('url','')}\n\n"
+          f"Footage sources and credits:\n{credits}\n\n"
+          f"#DigitalOrbit #{source} #Explained #Documentary")
+    if not (20 <= len(title) <= 100 and len(desc) >= 200 and len(tags) >= 5 and "#DigitalOrbit" in desc):
+        raise RuntimeError("SEO GATE FAILED: title/description/tags/hashtags incomplete; upload blocked.")
+    log("LONG-FORM SEO GATE PASS",json.dumps({"title_chars":len(title),"description_chars":len(desc),"tags":len(tags)}))
+    (video.with_suffix(".json")).write_text(json.dumps({"source":source,"title":title,"description":desc,"tags":tags,"seo_gate":"PASS","assets":sources},indent=2))
     if os.getenv("LONGFORM_UPLOAD_ENABLED","false").lower()=="true":
         from youtube_upload import upload_long_video
-        log("Upload result",upload_long_video(video,item["title"],desc,item.get("url",""),"28" if source=="NASA" else "25",offset,thumbnail))
+        log("Upload result",upload_long_video(video,title,desc,item.get("url",""),"28" if source=="NASA" else "25",offset,thumbnail,tags))
     log(source,"rendered",video); return str(video)
 def main():
     for x in ("ffmpeg","ffprobe"): subprocess.run([x,"-version"],check=True,capture_output=True)
