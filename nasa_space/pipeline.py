@@ -236,13 +236,33 @@ def upload_scheduled(video,d,script,publish_at):
     yt=build("youtube","v3",credentials=creds,cache_discovery=False)
     title=clean(d.get("title","NASA Space Discovery"))[:95]
     local_time=datetime.fromisoformat(publish_at.replace("Z","+00:00")).astimezone(ET)
-    desc=(f"{title}\n\n{script}\n\nSource: {d['_nasa_page']}\n"
-          "Footage source: NASA Image and Video Library. NASA does not endorse Digital Orbit.\n"
-          f"Scheduled publication: {local_time:%A, %B %d at %I:%M %p %Z}.\n"
-          "#Shorts #NASA #Space #Science #DigitalOrbit")
+    source_detail=clean(d.get("description",""))
+    narration_detail=clean(script)
+    topic_terms=list(dict.fromkeys(re.findall(r"[A-Za-z0-9]{3,}",(title+" "+source_detail+" "+narration_detail).lower())))
+    topic_phrases=[]
+    title_words=re.findall(r"[A-Za-z0-9]{2,}",title)
+    for width in (2,3):
+        for start in range(max(0,len(title_words)-width+1)):
+            phrase=" ".join(title_words[start:start+width])
+            if len(phrase)>=7 and phrase.lower() not in [x.lower() for x in topic_phrases]:
+                topic_phrases.append(phrase)
+            if len(topic_phrases)>=6: break
+        if len(topic_phrases)>=6: break
+    tags=list(dict.fromkeys(["Digital Orbit","NASA","NASA video","space exploration",
+        "space science","astronomy","science documentary","educational video"]+
+        topic_phrases+topic_terms[:10]))[:20]
+    desc=(f"{title}\n\n"
+          f"Explore the story behind {title.rstrip('.')} with this concise, source-based space explainer. "
+          f"Digital Orbit highlights the key details, relevant NASA footage, and the science or mission "
+          f"context viewers should know.\n\n"
+          f"IN THIS VIDEO\n{narration_detail[:1000]}\n\n"
+          f"NASA SOURCE / FURTHER READING\n{d['_nasa_page']}\n\n"
+          f"FOOTAGE CREDIT\nNASA Image and Video Library. NASA does not endorse Digital Orbit.\n\n"
+          f"Subscribe to Digital Orbit for more space, science, and technology explainers.\n\n"
+          "#NASA #Space #SpaceExploration #Science #DigitalOrbit #Shorts")
     body={
         "snippet":{"title":title,"description":desc[:4900],"categoryId":"28",
-                   "tags":["Digital Orbit","NASA","Space","Science","Astronomy","Shorts"]},
+                   "tags":tags},
         "status":{"privacyStatus":"private","publishAt":publish_at,"selfDeclaredMadeForKids":False}
     }
     req=yt.videos().insert(part="snippet,status",body=body,
