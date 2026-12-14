@@ -293,7 +293,7 @@ def check_new_public_sources(results):
         (
             "NWS active alerts API",
             "https://api.weather.gov/alerts/active",
-            {"status": "actual", "limit": 1},
+            None,
             {"Accept": "application/geo+json"},
             "features",
         ),
@@ -333,7 +333,7 @@ def check_new_public_sources(results):
         try:
             response = requests.get(
                 url,
-                headers={"User-Agent": USER_AGENT, "Accept": "application/rss+xml, application/atom+xml, application/xml"},
+                headers={"User-Agent": ("Mozilla/5.0 (compatible; DigitalOrbitNewsBot/1.2)" if name.startswith("CISA") else USER_AGENT), "Accept": "application/rss+xml, application/atom+xml, application/xml"},
                 timeout=TIMEOUT,
             )
             response.raise_for_status()
