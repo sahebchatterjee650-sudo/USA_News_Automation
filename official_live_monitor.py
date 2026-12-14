@@ -120,11 +120,12 @@ def youtube_live_items(url):
 def check_noaa():
     page = probe_page("https://oceanexplorer.noaa.gov/livestreams/")
     excerpt = (page.get("text_excerpt") or "").lower()
+    source_status = (page.get("source_status") or "").lower()
     if not page.get("page_accessible"):
         status = "SOURCE_PAGE_UNAVAILABLE"
-    elif "status: in port" in excerpt or "status in port" in excerpt:
+    elif source_status == "in port" or "status: in port" in excerpt or "status in port" in excerpt:
         status = "OFFLINE_NO_EXPEDITION_CURRENTLY_UNDERWAY"
-    elif "status: underway" in excerpt or "underway" in excerpt:
+    elif source_status == "underway" or "status: underway" in excerpt or "underway" in excerpt:
         status = "EXPEDITION_STATUS_UNDERWAY_CHECK_PLAYER"
     else:
         status = "PAGE_ACCESSIBLE_LIVE_STATUS_UNCONFIRMED"
