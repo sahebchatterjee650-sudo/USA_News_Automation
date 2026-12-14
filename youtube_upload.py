@@ -314,7 +314,7 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
 
     raise RuntimeError(f"YouTube upload failed after 3 attempts: {last_error}")
 
-def upload_long_video(video_path, headline, description, source_url="", category_id="25", publish_offset_minutes=0, thumbnail_path=None):
+def upload_long_video(video_path, headline, description, source_url="", category_id="25", publish_offset_minutes=0, thumbnail_path=None, seo_tags=None):
     """Upload a long-form video privately and schedule it for public release."""
     path = Path(video_path)
     if not path.exists() or path.stat().st_size < 1_000_000:
@@ -324,6 +324,21 @@ def upload_long_video(video_path, headline, description, source_url="", category
     thumb = Path(thumbnail_path)
     if not thumb.exists() or thumb.stat().st_size < 10_000:
         raise RuntimeError(f"Mandatory thumbnail missing or too small: {thumb}")
+    # Mandatory SEO gate: reject incomplete metadata before contacting YouTube.
+    seo_title = " ".join((headline or "").split()).strip()
+    seo_description = (description or "").strip()
+    seo_tags = list(dict.fromkeys(str(x).strip() for x in (seo_tags or []) if str(x).strip()))
+    if not 20 <= len(seo_title) <= 100:
+        raise RuntimeError("SEO GATE FAILED: title must be 20-100 characters.")
+    if len(seo_description) < 200:
+        raise RuntimeError("SEO GATE FAILED: description must be at least 200 characters.")
+    if len(seo_tags) < 5:
+        raise RuntimeError("SEO GATE FAILED: at least 5 relevant tags are required.")
+    if not any(tag.lower() in seo_description.lower() for tag in seo_tags):
+        raise RuntimeError("SEO GATE FAILED: description must include a target keyword.")
+    if not any(word.startswith("#") for word in seo_description.split()):
+        raise RuntimeError("SEO GATE FAILED: hashtags are required.")
+    print("LONG-FORM SEO GATE PASS:", json.dumps({"title_chars":len(seo_title),"description_chars":len(seo_description),"tags":len(seo_tags)}))
     youtube = get_youtube_service()
     # Long-form releases use the previously agreed US Eastern schedule:
     # 09:00, 13:00, and 17:00 ET, with videos in the same batch 15 minutes apart.
@@ -341,9 +356,9 @@ def upload_long_video(video_path, headline, description, source_url="", category
     publish_at = min(candidates) + timedelta(minutes=int(publish_offset_minutes))
     title = " ".join((headline or "Digital Orbit Documentary").split()).strip()[:95]
     body = {
-        "snippet": {"title": title, "description": (description or "")[:4900],
+        "snippet": {"title": seo_title, "description": seo_description[:4900],
                     "categoryId": str(category_id),
-                    "tags": ["Digital Orbit", "NASA", "DVIDS", "Space", "Science", "Documentary"]},
+                    "tags": seo_tags[:15]},
         "status": {"privacyStatus": "private",
                    "publishAt": publish_at.astimezone(ZoneInfo("UTC")).isoformat().replace("+00:00", "Z"),
                    "selfDeclaredMadeForKids": False, "containsSyntheticMedia": True}
