@@ -1,9 +1,11 @@
 """Offline smoke tests for Digital Orbit long-form/Shorts media rendering."""
-import json, subprocess, tempfile, unittest
+import json, subprocess, tempfile, unittest, shutil
 from pathlib import Path
 
 class MediaSmokeTests(unittest.TestCase):
     def test_ffmpeg_vertical_short_render_and_probe(self):
+        if not shutil.which('ffmpeg') or not shutil.which('ffprobe'):
+            self.skipTest('FFmpeg is installed in the dedicated smoke workflow only')
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp); source=root/"fixture.mp4"; output=root/"vertical.mp4"
             ass=root/"captions.ass"
