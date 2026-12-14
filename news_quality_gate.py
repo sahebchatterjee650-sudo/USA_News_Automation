@@ -10,6 +10,7 @@ from pathlib import Path
 
 
 CATEGORY_RULES = [
+    ("SCIENCE & SPACE", ("perseverance", "mars", "james webb", "webb telescope", "nasa", "spacecraft", "space station", "astronomy", "asteroid", "moon mission", "lunar", "rocket launch", "satellite", "exoplanet", "black hole")),
     ("WEATHER & CLIMATE", ("thanksgiving storm", "storm", "storms", "hurricane", "weather", "flood", "flooding", "rain", "snow", "heat wave", "tornado", "climate")),
     ("BUSINESS & ECONOMY", ("black friday", "cyber monday", "discount", "discounts", "shopping", "retail", "consumer", "price", "prices", "sale", "sales", "market", "stock", "economy", "inflation", "jobs", "company", "business", "earnings", "tariff")),
     ("IMMIGRATION & POLICY", ("ice detention", "ice", "immigration", "deportation", "deport", "border patrol", "asylum", "detention")),

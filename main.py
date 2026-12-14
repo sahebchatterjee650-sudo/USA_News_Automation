@@ -548,10 +548,12 @@ def score_viral_opportunity(entry):
     # a cautious editorial test, not a claim that category alone causes views.
     from news_quality_gate import classify_category
     category = classify_category(headline)
-    # Experimental 7-day editorial mix based on the supplied Studio review:
-    # 30% geopolitics, 25% US politics, 20% economy/jobs, 15% tech/AI,
-    # 10% major weather/public safety. These are ranking nudges, not hard quotas.
+    # Studio-informed experiment: recent channel analytics showed stronger views
+    # and average percentage viewed on selected NASA/space-science Shorts.
+    # Add a modest SCIENCE & SPACE ranking nudge for a one-week test; do not
+    # impose quotas, displace fresh US-impact stories, or treat this as virality.
     experiment_bonus = {
+        "SCIENCE & SPACE": 9,
         "WORLD NEWS": 8,
         "US POLITICS": 7,
         "IMMIGRATION & POLICY": 6,
