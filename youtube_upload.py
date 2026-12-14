@@ -305,7 +305,7 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
         "",
         " ".join(hashtags),
     ])
-    description = "\\n".join(description_parts)
+    description = "\n".join(description_parts)
 
     # Fail closed on empty or mismatched upload metadata.
     if not 20 <= len(title) <= 100:
