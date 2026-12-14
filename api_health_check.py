@@ -328,6 +328,7 @@ def check_new_public_sources(results):
     for name, url in (
         ("CISA cybersecurity alerts RSS", "https://www.cisa.gov/cybersecurity-advisories/alerts.xml"),
         ("GovInfo Federal Register RSS", "https://www.govinfo.gov/rss/fr-bulkdata.xml"),
+        ("SEC press releases RSS", "https://www.sec.gov/news/pressreleases.rss"),
     ):
         try:
             response = requests.get(
