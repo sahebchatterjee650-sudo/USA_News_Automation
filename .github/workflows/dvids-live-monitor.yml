@@ -8,8 +8,8 @@ on:
       - ".github/workflows/dvids-live-monitor.yml"
   workflow_dispatch:
   schedule:
-    # Check every six hours; adjust only after confirming API usage limits.
-    - cron: "13 */6 * * *"
+    # Hourly discovery improves the chance of catching short live webcasts.
+    - cron: "13 * * * *"
 
 permissions:
   contents: read
