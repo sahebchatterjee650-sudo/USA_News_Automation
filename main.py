@@ -51,6 +51,7 @@ RSS_FEEDS = [
     ("CISA Cybersecurity Alerts", "https://www.cisa.gov/cybersecurity-advisories/alerts.xml"),
     ("CISA Analysis Reports", "https://www.cisa.gov/cybersecurity-advisories/all.xml"),
     ("GovInfo Federal Register", "https://www.govinfo.gov/rss/fr-bulkdata.xml"),
+    ("SEC Press Releases", "https://www.sec.gov/news/pressreleases.rss"),
 ]
 
 # Corrected Gemini model
