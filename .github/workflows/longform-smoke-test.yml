@@ -1,0 +1,46 @@
+name: Digital Orbit Long-form and Shorts Smoke Test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "longform_daily.py"
+      - "shorts_from_longform.py"
+      - "analytics_feedback.py"
+      - "youtube_upload.py"
+      - "tests/test_longform_media_smoke.py"
+      - ".github/workflows/longform-daily.yml"
+      - ".github/workflows/longform-smoke-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: digital-orbit-longform-smoke
+  cancel-in-progress: false
+
+jobs:
+  offline-media-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install FFmpeg and Python dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          python -m pip install --upgrade pip
+          python -m pip install edge-tts google-api-python-client google-auth google-genai requests Pillow
+      - name: Compile pipeline modules
+        run: python -m py_compile longform_daily.py shorts_from_longform.py analytics_feedback.py youtube_upload.py
+      - name: Run offline FFmpeg media smoke tests
+        run: python tests/test_longform_media_smoke.py
+      - name: Confirm production credentials are not used in smoke test
+        run: |
+          test -z "$YOUTUBE_TOKEN_JSON"
+          test -z "$YOUTUBE_ANALYTICS_TOKEN_JSON"
+          echo "Smoke test completed without touching YouTube or uploading content."
