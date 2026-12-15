@@ -2,11 +2,9 @@
 name: USA News Automation
 
 on:
-  # Native GitHub schedule in US Eastern time. Minute 7 avoids the busiest
-  # top-of-hour queue while preserving one batch in each active hour.
+  # Global coverage: one verified batch every three hours, 24/7 (UTC).
   schedule:
-    - cron: "7 9-21 * * *"
-      timezone: "America/New_York"
+    - cron: "7 */3 * * *"
   workflow_dispatch:
     inputs:
       trigger_source:
@@ -39,53 +37,20 @@ jobs:
       # BATCH CONFIGURATION
       # =================================
 
-      - name: Set hourly US Eastern configuration
+      - name: Set global three-hour newsroom configuration
         env:
           EVENT_NAME: ${{ github.event_name }}
           TRIGGER_SOURCE: ${{ github.event.inputs.trigger_source || 'manual' }}
         run: |
-          ET_HOUR=$(TZ=America/New_York date +%H)
-          RUN=true
-
-          if [ "$EVENT_NAME" = "schedule" ]; then
-            echo "Native GitHub scheduled production trigger; checking US Eastern hour."
-            if [ "$ET_HOUR" -lt 9 ] || [ "$ET_HOUR" -gt 21 ]; then
-              RUN=false
-            fi
-          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$TRIGGER_SOURCE" = "external" ]; then
-            echo "External hourly scheduler trigger accepted; checking US Eastern production window."
-            if [ "$ET_HOUR" -lt 9 ] || [ "$ET_HOUR" -gt 21 ]; then
-              RUN=false
-            fi
-          else
-            echo "Manual test run detected; production time gate is not applied."
-          fi
-
-          if [ "$RUN" != "true" ]; then
-            echo "RUN_BATCH=false" >> "$GITHUB_ENV"
-            echo "::warning::Scheduled trigger arrived outside the active US Eastern window; production batch skipped."
-            {
-              echo "### Digital Orbit: External batch skipped"
-              echo "- Reason: the external trigger reached the runner outside 09:00-21:00 US Eastern."
-              echo "- US Eastern hour at runner start: $ET_HOUR"
-              echo "- No scripts, videos, or YouTube uploads were attempted."
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-
+          UTC_HOUR=$(date -u +%H)
           echo "RUN_BATCH=true" >> "$GITHUB_ENV"
-          echo "BATCH_NUMBER=$ET_HOUR" >> "$GITHUB_ENV"
+          echo "BATCH_NUMBER=$UTC_HOUR" >> "$GITHUB_ENV"
           echo "MAX_STORIES=2" >> "$GITHUB_ENV"
           echo "MAX_ATTEMPTS=30" >> "$GITHUB_ENV"
           echo "BREAKING_NEWS_MODE=true" >> "$GITHUB_ENV"
           echo "PYTHONUNBUFFERED=1" >> "$GITHUB_ENV"
-
-          echo "================================="
-          echo "DIGITAL ORBIT HOURLY NEWSROOM"
-          echo "US Eastern hour: $ET_HOUR"
-          echo "Target: up to 2 verified stories"
-          echo "Publishing: near-immediate after QC"
-          echo "================================="
+          echo "DIGITAL ORBIT GLOBAL NEWSROOM — UTC hour $UTC_HOUR"
+          echo "Target: up to 2 verified worldwide stories"
 
       # =================================
       # PYTHON SETUP
