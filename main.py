@@ -34,16 +34,30 @@ except ImportError:
 # DIGITAL ORBIT - USA NEWS AUTOMATION
 # =========================================================
 
-# Multiple established US news sources plus AP/Reuters discovery feeds.
-# Each feed is fetched independently so one provider outage cannot stop the batch.
+# Global English-language news desk; each feed is isolated against provider outages.
 RSS_FEEDS = [
+    ("BBC World", "https://feeds.bbci.co.uk/news/world/rss.xml"),
     ("BBC US & Canada", "https://feeds.bbci.co.uk/news/world/us_and_canada/rss.xml"),
+    ("BBC Asia", "https://feeds.bbci.co.uk/news/world/asia/rss.xml"),
+    ("BBC Europe", "https://feeds.bbci.co.uk/news/world/europe/rss.xml"),
+    ("BBC Africa", "https://feeds.bbci.co.uk/news/world/africa/rss.xml"),
+    ("BBC Middle East", "https://feeds.bbci.co.uk/news/world/middle_east/rss.xml"),
+    ("BBC Latin America", "https://feeds.bbci.co.uk/news/world/latin_america/rss.xml"),
+    ("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml"),
+    ("DW World", "https://rss.dw.com/rdf/rss-en-all"),
+    ("France 24", "https://www.france24.com/en/rss"),
+    ("The Guardian World", "https://www.theguardian.com/world/rss"),
     ("NPR", "https://feeds.npr.org/1001/rss.xml"),
     ("ABC News", "https://abcnews.com/abcnews/topstories"),
     ("CBS News", "https://www.cbsnews.com/latest/rss/main"),
     ("NBC News", "https://feeds.nbcnews.com/nbcnews/public/news"),
     ("AP via Google News", "https://news.google.com/rss/search?q=when:24h+site:apnews.com&hl=en-US&gl=US&ceid=US:en"),
     ("Reuters via Google News", "https://news.google.com/rss/search?q=when:24h+site:reuters.com&hl=en-US&gl=US&ceid=US:en"),
+    ("World News via Google News", "https://news.google.com/rss/search?q=when:24h+world+news&hl=en-US&gl=US&ceid=US:en"),
+    ("Asia Pacific via Google News", "https://news.google.com/rss/search?q=when:24h+Asia+Pacific+news&hl=en-US&gl=US&ceid=US:en"),
+    ("Europe via Google News", "https://news.google.com/rss/search?q=when:24h+Europe+news&hl=en-US&gl=US&ceid=US:en"),
+    ("Africa via Google News", "https://news.google.com/rss/search?q=when:24h+Africa+news&hl=en-US&gl=US&ceid=US:en"),
+    ("Latin America via Google News", "https://news.google.com/rss/search?q=when:24h+Latin+America+news&hl=en-US&gl=US&ceid=US:en"),
     # Official US labor-market sources: government announcements and measured employment data.
     ("US Department of Labor", "https://www.dol.gov/rss/releases.xml"),
     ("US Bureau of Labor Statistics", "https://www.bls.gov/feed/bls_latest.rss"),
@@ -322,7 +336,7 @@ def fetch_multi_source_news():
     except Exception as error:
         print("NWS alerts unavailable:", type(error).__name__, str(error)[:180])
 
-    # USGS real-time earthquake feed: keep US states/territories only, magnitude 4.5+.
+    # USGS real-time earthquake feed: global events, magnitude 4.5+.
     try:
         response = request_with_backoff(
             "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson",
@@ -342,9 +356,7 @@ def fetch_multi_source_news():
                 (-161 <= lon <= -154 and 18 <= lat <= 23) or
                 (-68 <= lon <= -65 and 17 <= lat <= 19)
             )
-            if not in_us:
-                continue
-            place = (props.get("place") or "United States").strip()
+            place = (props.get("place") or "Worldwide").strip()
             magnitude = float(props.get("mag") or 0)
             event_time = props.get("time")
             parsed_time = time.gmtime(event_time / 1000) if event_time else None
@@ -359,7 +371,7 @@ def fetch_multi_source_news():
                 "_digital_orbit_source": "USGS Earthquake Hazards Program",
             })
             accepted += 1
-        print("USGS US-only M4.5+ earthquakes:", accepted, "of", len(features))
+        print("USGS worldwide M4.5+ earthquakes:", accepted, "of", len(features))
     except Exception as error:
         print("USGS earthquake feed unavailable:", type(error).__name__, str(error)[:180])
 
