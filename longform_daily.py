@@ -498,12 +498,10 @@ def live_discovery_snapshot():
 
 def create(source,items,offset):
     candidates=[x for x in items if x["source"]==source and len(x["description"].split())>25]
-    # NPS search can return B-roll records whose descriptions still contain
-    # "used with permission". Exclude those before choosing the lead story so
-    # one restricted result cannot block the remaining cleared candidates.
-    if source=="NPS":
-        candidates=[x for x in candidates if rights_check(x)]
-        log("NPS candidates after full rights screening",len(candidates))
+    # Screen every provider's item-level rights before choosing a lead story.
+    # This prevents restricted metadata from entering narration or footage selection.
+    candidates=[x for x in candidates if rights_check(x)]
+    log(source,"candidates after asset-level rights screening",len(candidates))
     candidates.sort(key=lambda x:x.get("date",""),reverse=True)
     if not candidates: log(source,"no factual source item"); return None
     scores=analytics_topic_scores()
