@@ -127,6 +127,8 @@ def build_hooks_and_titles(title, description=""):
             "public_safety": "Official Safety Update",
             "transport": "Travel Impact",
             "sports": "Result & Next Step",
+            "gaming": "Esports & Gaming Update",
+            "youth": "Student & Career Opportunity",
             "human_interest": "The People Behind the Story",
             "science": "What the Evidence Shows",
             "general": "The Key Facts",
