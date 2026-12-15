@@ -32,6 +32,8 @@ REGION_QUERIES = {
     "AFRICA": ["Africa breaking news today", "African economy politics climate news"],
     "MIDDLE_EAST": ["Middle East breaking news today", "Gulf Iran Israel regional developments"],
     "LATIN_AMERICA": ["Latin America breaking news today", "Brazil Mexico Argentina South America news"],
+    "GLOBAL_SPORTS": ["international cricket latest results tournament", "global football soccer transfer tournament results", "tennis ATP WTA Grand Slam results", "badminton BWF world tour results", "Olympics athletics world championships", "Formula 1 F1 MotoGP race results", "NBA FIBA basketball international results", "global esports tournament results"],
+    "YOUNG_AUDIENCE": ["Gen Z technology AI apps explained", "gaming esports creator economy trends", "student scholarships internships career skills", "science discoveries explained for young adults", "youth culture music film internet trends"],
 }
 STOP_WORDS = {
     "the", "and", "for", "with", "from", "that", "this", "what", "when",
