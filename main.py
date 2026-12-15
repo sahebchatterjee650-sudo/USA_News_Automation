@@ -2352,6 +2352,79 @@ def download_pixabay_visual(headline, segment, index, visual_no):
     return None
 
 
+def download_loc_visual_for_segment(headline, segment, index, visual_no):
+    """Fetch a Library of Congress photo only when its item record states reusable rights."""
+    query=clean_image_query(segment,headline)[:180]
+    headers={"User-Agent":"DigitalOrbitNewsBot/1.5 (automated editorial research)"}
+    try:
+        response=requests.get("https://www.loc.gov/search/",
+            params={"q":query,"fo":"json","c":12,"at":"results"},headers=headers,timeout=(10,25))
+        response.raise_for_status()
+        for result in response.json().get("results",[]):
+            item_url=result.get("id") or result.get("url") or ""
+            if not item_url.startswith("https://www.loc.gov/"): continue
+            try:
+                detail=requests.get(item_url.rstrip("/")+"/",params={"fo":"json"},headers=headers,timeout=(10,25))
+                detail.raise_for_status()
+                item=detail.json().get("item") or {}
+                rights=html.unescape(str(item.get("rights") or item.get("rights_information") or result.get("rights") or ""))
+                if not re.search(r"public domain|no known restrictions|cc0|creative commons.*(by|zero)",rights,re.I):
+                    continue
+                if re.search(r"copyrighted|all rights reserved|permission required|non.?commercial|no.?derivatives",rights,re.I):
+                    continue
+                image_value=item.get("image_url") or result.get("image_url")
+                if isinstance(image_value,list): image_value=image_value[0] if image_value else ""
+                if not isinstance(image_value,str) or not image_value.startswith("https://"): continue
+                path=VIDEO_DIR/f"story_{index:02}_loc_{visual_no:02}.jpg"
+                _save_stock_photo(image_value,path,headers,min_width=600,min_height=350)
+                title=html.unescape(str(item.get("title") or result.get("title") or "Library of Congress image"))
+                credit=html.unescape(str(item.get("contributor") or item.get("created_published") or "Library of Congress"))
+                IMAGE_ATTRIBUTIONS.append(f"{title} | {credit} | {rights} | {item_url}")
+                print("Library of Congress rights-cleared visual selected:",title)
+                return path
+            except Exception as error:
+                print("LOC visual candidate rejected:",type(error).__name__,str(error)[:120])
+    except Exception as error:
+        print("LOC image search unavailable:",type(error).__name__,str(error)[:160])
+    return None
+
+
+def download_nasa_visual_for_segment(headline, segment, index, visual_no):
+    """Search NASA's public image API; reject assets with missing or restrictive rights metadata."""
+    query=clean_image_query(segment,headline)[:180]
+    headers={"User-Agent":"DigitalOrbitNewsBot/1.5"}
+    try:
+        response=requests.get("https://images-api.nasa.gov/search",
+            params={"q":query,"media_type":"image","page_size":12},headers=headers,timeout=(10,25))
+        response.raise_for_status()
+        items=(response.json().get("collection") or {}).get("items") or []
+        for record in items:
+            data=(record.get("data") or [{}])[0]
+            center=str(data.get("center") or "").strip()
+            rights=str(data.get("copyright") or "").strip()
+            # NASA media may include third-party material; blank copyright alone is not clearance.
+            if not center or not re.search(r"public domain|no known restrictions",rights,re.I):
+                continue
+            links=record.get("links") or []
+            preview=next((x.get("href") for x in links if x.get("rel")=="preview" and str(x.get("href","")).startswith("https://")),"")
+            if not preview: continue
+            path=VIDEO_DIR/f"story_{index:02}_nasa_{visual_no:02}.jpg"
+            try:
+                _save_stock_photo(preview,path,headers,min_width=600,min_height=350)
+                title=html.unescape(str(data.get("title") or "NASA image"))
+                asset_id=str(data.get("nasa_id") or "")
+                landing=f"https://images.nasa.gov/details/{asset_id}" if asset_id else "https://images.nasa.gov/"
+                creator=html.unescape(str(data.get("photographer") or data.get("secondary_creator") or center))
+                IMAGE_ATTRIBUTIONS.append(f"{title} | {creator} | {rights} | {landing}")
+                print("NASA rights-cleared image selected:",title)
+                return path
+            except Exception as error:
+                print("NASA image candidate rejected:",type(error).__name__,str(error)[:120])
+    except Exception as error:
+        print("NASA image search unavailable:",type(error).__name__,str(error)[:160])
+    return None
+
+
 def download_visual_for_segment(headline, segment, index, visual_no):
     global OPENVERSE_RATE_LIMITED
     # Prefer relevant, licensed stock photos when their optional free API keys exist.
@@ -2505,6 +2578,22 @@ def get_story_visuals(headline, summary, script, index, fallback_image=None):
                 )
             except Exception as error:
                 print("Wikimedia scene lookup failed:", str(error)[:160])
+
+        if not image_path:
+            try:
+                image_path = download_loc_visual_for_segment(
+                    headline, segment, index, visual_no
+                )
+            except Exception as error:
+                print("Library of Congress scene lookup failed:", str(error)[:160])
+
+        if not image_path:
+            try:
+                image_path = download_nasa_visual_for_segment(
+                    headline, segment, index, visual_no
+                )
+            except Exception as error:
+                print("NASA scene lookup failed:", str(error)[:160])
 
         if image_path and Path(image_path).exists():
             visuals.append(Path(image_path))
