@@ -58,6 +58,20 @@ RSS_FEEDS = [
     ("Europe via Google News", "https://news.google.com/rss/search?q=when:24h+Europe+news&hl=en-US&gl=US&ceid=US:en"),
     ("Africa via Google News", "https://news.google.com/rss/search?q=when:24h+Africa+news&hl=en-US&gl=US&ceid=US:en"),
     ("Latin America via Google News", "https://news.google.com/rss/search?q=when:24h+Latin+America+news&hl=en-US&gl=US&ceid=US:en"),
+    # Global sports desk: publisher discovery feeds, then independent source verification.
+    ("Sports Cricket", "https://news.google.com/rss/search?q=when:24h+cricket+international+match+India+world&hl=en-US&gl=US&ceid=US:en"),
+    ("Sports Football", "https://news.google.com/rss/search?q=when:24h+football+soccer+Premier+League+Champions+League+FIFA&hl=en-US&gl=US&ceid=US:en"),
+    ("Sports Tennis", "https://news.google.com/rss/search?q=when:24h+tennis+ATP+WTA+Grand+Slam&hl=en-US&gl=US&ceid=US:en"),
+    ("Sports Badminton", "https://news.google.com/rss/search?q=when:24h+badminton+BWF+international&hl=en-US&gl=US&ceid=US:en"),
+    ("Sports Olympics", "https://news.google.com/rss/search?q=when:24h+Olympics+World+Athletics+international+sports&hl=en-US&gl=US&ceid=US:en"),
+    ("Sports Formula 1", "https://news.google.com/rss/search?q=when:24h+Formula+1+F1+MotoGP+motorsport&hl=en-US&gl=US&ceid=US:en"),
+    ("Sports Basketball", "https://news.google.com/rss/search?q=when:24h+NBA+FIBA+basketball+international&hl=en-US&gl=US&ceid=US:en"),
+    ("Sports Esports", "https://news.google.com/rss/search?q=when:24h+esports+gaming+tournament+championship&hl=en-US&gl=US&ceid=US:en"),
+    # Youth-interest discovery signals; factual claims still require independent verification.
+    ("Youth Technology AI", "https://news.google.com/rss/search?q=when:24h+AI+technology+innovation+consumer+apps&hl=en-US&gl=US&ceid=US:en"),
+    ("Youth Gaming", "https://news.google.com/rss/search?q=when:24h+gaming+video+games+esports+release&hl=en-US&gl=US&ceid=US:en"),
+    ("Youth Education Careers", "https://news.google.com/rss/search?q=when:24h+students+education+jobs+career+skills&hl=en-US&gl=US&ceid=US:en"),
+    ("Youth Science Culture", "https://news.google.com/rss/search?q=when:24h+science+creator+internet+culture+music+film&hl=en-US&gl=US&ceid=US:en"),
     # Official US labor-market sources: government announcements and measured employment data.
     ("US Department of Labor", "https://www.dol.gov/rss/releases.xml"),
     ("US Bureau of Labor Statistics", "https://www.bls.gov/feed/bls_latest.rss"),
