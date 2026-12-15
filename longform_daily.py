@@ -11,18 +11,53 @@ MAX_MB=int(os.getenv("LONGFORM_MAX_DOWNLOAD_MB","400"))
 def log(*x): print("[LONGFORM]",*x,flush=True)
 def clean(x): return re.sub(r"\s+"," ",re.sub(r"<[^>]+>"," ",str(x or ""))).strip()
 def gemini(prompt):
+    """Generate source-grounded long-form narration; try Gemini keys, then Groq backup."""
     try:
         from google import genai
         from google.genai import types
-    except Exception: return ""
-    for name in ("GOOGLE_API_KEY_1","GOOGLE_API_KEY_2","GOOGLE_API_KEY_3","GOOGLE_API_KEY"):
-        key=os.getenv(name,"").strip()
-        if not key: continue
+        for name in ("GOOGLE_API_KEY_1","GOOGLE_API_KEY_2","GOOGLE_API_KEY_3","GOOGLE_API_KEY"):
+            key=os.getenv(name,"").strip()
+            if not key: continue
+            try:
+                c=genai.Client(api_key=key,http_options=types.HttpOptions(timeout=180000))
+                t=(c.models.generate_content(model=os.getenv("LONGFORM_GEMINI_MODEL",os.getenv("GEMINI_MODEL","gemini-3.8-flash")),contents=prompt).text or "").strip()
+                if 450 <= len(t.split()) <= 1000 and "SKIP_STORY" not in t:
+                    log("Narration generated with Gemini")
+                    return t
+                log("Gemini returned an unusable narration; trying next configured provider")
+            except Exception as e:
+                log("Gemini:",type(e).__name__,str(e)[:160])
+    except Exception as e:
+        log("Gemini client unavailable:",type(e).__name__,str(e)[:120])
+
+    groq_key=os.getenv("GROQ_API_KEY","").strip()
+    if groq_key:
         try:
-            c=genai.Client(api_key=key,http_options=types.HttpOptions(timeout=180000))
-            t=(c.models.generate_content(model=os.getenv("LONGFORM_GEMINI_MODEL",os.getenv("GEMINI_MODEL","gemini-3.8-flash")),contents=prompt).text or "").strip()
-            if 450 <= len(t.split()) <= 1000 and "SKIP_STORY" not in t: return t
-        except Exception as e: log("Gemini:",type(e).__name__,str(e)[:160])
+            response=requests.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={"Authorization":"Bearer "+groq_key,"Content-Type":"application/json"},
+                json={
+                    "model":os.getenv("LONGFORM_GROQ_MODEL","llama-3.3-70b-versatile"),
+                    "messages":[
+                        {"role":"system","content":"You are a careful documentary scriptwriter. Use only supplied source facts. Never invent dates, numbers, quotes, motives or consequences. If the source cannot support a detailed narration, return exactly SKIP_STORY."},
+                        {"role":"user","content":prompt}
+                    ],
+                    "temperature":0.35,
+                    "max_tokens":1800
+                },
+                timeout=150
+            )
+            response.raise_for_status()
+            payload=response.json()
+            t=(payload.get("choices") or [{}])[0].get("message",{}).get("content","").strip()
+            if 450 <= len(t.split()) <= 1000 and "SKIP_STORY" not in t:
+                log("Narration generated with Groq backup")
+                return t
+            log("Groq returned an unusable narration; source safely skipped")
+        except Exception as e:
+            log("Groq backup:",type(e).__name__,str(e)[:180])
+    else:
+        log("GROQ_API_KEY missing; no AI narration fallback available")
     return ""
 def get_nasa():
     out=[]; seen=set()
