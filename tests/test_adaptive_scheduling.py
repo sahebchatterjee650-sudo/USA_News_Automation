@@ -1,10 +1,10 @@
 import unittest
 from datetime import datetime
-from zoneinfo import ZoneInfo
+from datetime import timezone
 
 from scheduling import choose_adaptive_slot
 
-UTC = ZoneInfo("UTC")
+UTC = timezone.utc
 
 
 class AdaptiveSchedulingTests(unittest.TestCase):
