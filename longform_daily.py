@@ -207,6 +207,71 @@ def get_loc():
         except Exception as e: log("LOC search:",type(e).__name__,str(e)[:140])
     return out
 
+def get_internet_archive():
+    """Search public Internet Archive records; use only clearly licensed MP4 assets."""
+    out=[]; seen=set()
+    queries=(
+        'mediatype:movies AND (title:"United States" OR subject:"United States")',
+        'mediatype:movies AND (title:NASA OR subject:space)',
+        'mediatype:movies AND (title:history OR subject:history)',
+    )
+    allowed_license=re.compile(r"(creativecommons\.org/licenses/(by|by-sa)/|creativecommons\.org/publicdomain/zero/|creativecommons\.org/publicdomain/mark/)",re.I)
+    blocked=re.compile(r"(by-nc|by-nd|non.?commercial|no.?derivatives|all rights reserved|copyrighted|permission required)",re.I)
+    for query in queries:
+        try:
+            search=requests.get("https://archive.org/advancedsearch.php",
+                params={"q":query,"fl[]":["identifier","title","description","creator","date","licenseurl","mediatype","rights"],
+                        "rows":30,"page":1,"output":"json"},
+                headers={"User-Agent":UA},timeout=30)
+            search.raise_for_status()
+            docs=(search.json().get("response") or {}).get("docs") or []
+            for doc in docs:
+                identifier=str(doc.get("identifier") or "").strip()
+                if not identifier or identifier in seen: continue
+                metadata_response=requests.get(f"https://archive.org/metadata/{identifier}",
+                    headers={"User-Agent":UA},timeout=30)
+                metadata_response.raise_for_status()
+                meta=metadata_response.json()
+                m=meta.get("metadata") or {}
+                license_url=clean(m.get("licenseurl") or doc.get("licenseurl"))
+                rights=clean(m.get("rights") or doc.get("rights"))
+                license_blob=license_url+" "+rights
+                if blocked.search(license_blob) or not (
+                    re.search(r"public domain|no known restrictions",rights,re.I) or allowed_license.search(license_url)
+                ):
+                    continue
+                files=meta.get("files") or []
+                mp4s=[]
+                for file in files:
+                    if not isinstance(file,dict): continue
+                    name=str(file.get("name") or "")
+                    fmt=str(file.get("format") or "").lower()
+                    size=int(file.get("size") or 0)
+                    if (name.lower().endswith(".mp4") and
+                        ("mpeg4" in fmt or "mpeg-4" in fmt or fmt=="unknown" or not fmt) and
+                        0<size<=MAX_MB*1024*1024):
+                        mp4s.append((size,name))
+                if not mp4s: continue
+                mp4s.sort(reverse=True)
+                size,name=mp4s[0]
+                title=clean(m.get("title") or doc.get("title") or identifier)
+                description=clean(m.get("description") or doc.get("description") or title)
+                creator=clean(m.get("creator") or doc.get("creator") or m.get("contributor") or "Internet Archive contributor")
+                item_url=f"https://archive.org/details/{identifier}"
+                direct=f"https://archive.org/download/{identifier}/{requests.utils.quote(name,safe='/')}"
+                seen.add(identifier)
+                out.append({
+                    "source":"Internet Archive","id":identifier,"title":title,
+                    "description":description[:4000],"url":item_url,"direct_url":direct,
+                    "date":clean(m.get("date") or doc.get("date")),"credit":creator,
+                    "rights_note":license_blob,"license_url":license_url,
+                    "file_size":size
+                })
+        except Exception as e:
+            log("Internet Archive search:",type(e).__name__,str(e)[:160])
+    log("Internet Archive fully licensed MP4 candidates",len(out))
+    return out
+
 def video_url(item):
     if item.get("direct_url","").startswith("https://"): return item["direct_url"]
     if item["source"]=="NASA":
@@ -265,11 +330,20 @@ def rights_check(item):
                 not re.search(r"used with permission|permission must be secured|permission required|all rights reserved|third.party copyright|copyrighted|not for commercial use|no commercial use",rights,re.I)):
             log("NPS","rights gate: explicit Public Domain/CC license + Full granting rights + credit required")
             return False
-    if item.get("source")=="LOC" and not re.search(
-        r"public domain|no known restrictions|cc0|creative commons.*(by|zero)",
-        item.get("rights_note",""),re.I):
-        log(item.get("source"),"rights gate: asset-specific reuse rights not verified; skipped")
+    if item.get("source")=="LOC" and not (
+        item.get("credit") and
+        re.search(r"public domain|no known restrictions|cc0|creative commons.*(by|zero)",item.get("rights_note",""),re.I)):
+        log(item.get("source"),"rights gate: asset-specific reuse rights and credit not verified; skipped")
         return False
+    if item.get("source")=="Internet Archive":
+        license_url=item.get("license_url","")
+        rights=item.get("rights_note","")
+        permitted=bool(re.search(r"public domain|no known restrictions",rights,re.I) or
+                       re.search(r"creativecommons\.org/licenses/(by|by-sa)/|creativecommons\.org/publicdomain/(zero|mark)/",license_url,re.I))
+        if (not item.get("credit") or not item.get("direct_url","").startswith("https://archive.org/download/") or
+            not permitted or re.search(r"by-nc|by-nd|non.?commercial|no.?derivatives|all rights reserved|copyrighted|permission required",rights+" "+license_url,re.I)):
+            log("Internet Archive","rights gate: explicit commercial-compatible license/public-domain status and creator credit required; skipped")
+            return False
     return True
 
 def fetch_clip(item,path):
@@ -518,7 +592,8 @@ def main():
         "| policy: live streams are discovery-only; published assets require separate rights checks")
     source_sets=[
         ("NASA",get_nasa()),("DVIDS",get_dvids()),
-        ("CDC",get_cdc()),("NPS",get_nps()),("LOC",get_loc())
+        ("CDC",get_cdc()),("NPS",get_nps()),("LOC",get_loc()),
+        ("Internet Archive",get_internet_archive())
     ]
     # Hard cap the production target at two long-form videos per daily run.
     # NASA and DVIDS are preferred; CDC, NPS and LOC are fallback sources only.
