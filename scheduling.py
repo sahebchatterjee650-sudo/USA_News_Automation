@@ -38,7 +38,7 @@ def choose_adaptive_slot(now, hourly_stats=None, reserved_times=None):
             candidates.append((candidate, count, average))
 
     if not candidates:
-        raise RuntimeError("No unreserved US UTC publishing slot is available in the next 3 days.")
+        raise RuntimeError("No unreserved worldwide UTC publishing slot is available in the next 3 days.")
 
     # Prefer the earliest calendar day with a free slot; do not push a batch
     # days ahead merely because several hours have not been sampled yet.
