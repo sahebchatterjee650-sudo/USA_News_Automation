@@ -19,7 +19,9 @@ CATEGORY_RULES = [
     ("PUBLIC SAFETY", ("explosion", "blast", "fire", "police", "shooting", "attack", "emergency", "rescue", "crash", "injured", "killed", "safety")),
     ("HUMAN INTEREST", ("coonhound", "best in show", "animal shelter", "adoption", "dog", "cat", "pet", "animal")),
     ("TRAVEL & TRANSPORT", ("airport", "airline", "flight", "plane", "rail", "road", "traffic", "travel", "transport", "delays")),
-    ("SPORTS", ("nfl", "nba", "mlb", "soccer", "football", "basketball", "baseball", "coach", "quarterback", "playoff", "game", "team")),
+    ("SPORTS", ("cricket", "icc", "ipl", "wpl", "bcci", "test match", "odi", "t20", "football", "soccer", "fifa", "uefa", "premier league", "champions league", "world cup", "tennis", "atp", "wta", "grand slam", "badminton", "bwf", "olympics", "olympic", "paralympic", "formula 1", "formula one", "f1", "motogp", "nba", "wnba", "fiba", "basketball", "baseball", "mlb", "nfl", "rugby", "golf", "athletics", "marathon", "esports", "esport", "tournament", "championship", "playoff", "quarterfinal", "semifinal", "final", "transfer", "coach", "athlete", "team", "match", "league")),
+    ("GAMING & ESPORTS", ("esports", "esport", "video game", "gaming", "game studio", "game release", "twitch", "steam", "playstation", "xbox", "nintendo", "game developer")),
+    ("YOUTH, EDUCATION & CAREERS", ("student", "students", "university", "college", "scholarship", "internship", "career", "skills training", "apprenticeship", "exam results", "education")),
     ("WORLD NEWS", ("ukraine", "russia", "iran", "israel", "gaza", "nato", "zelensky", "putin", "warship", "diplomacy", "international")),
 ]
 STOPWORDS = {
