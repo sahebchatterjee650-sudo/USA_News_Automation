@@ -1617,6 +1617,7 @@ def save_image_attributions():
 # =========================================================
 
 DVIDS_VIDEO_CLIPS = {}
+PEXELS_VIDEO_CLIPS = {}
 DVIDS_CANDIDATES = []
 DVIDS_API_BASE = "https://api.dvidshub.net"
 DVIDS_AUTO_USE_APPROVED = os.getenv("DVIDS_AUTO_USE_APPROVED", "false").lower() in ("1", "true", "yes")
@@ -2340,6 +2341,94 @@ def download_pexels_visual(headline, segment, index, visual_no):
     return None
 
 
+
+def _pexels_broll_query(headline, summary=""):
+    """Choose generic sports B-roll terms; never imply it is match footage."""
+    text = f"{headline or ''} {summary or ''}".lower()
+    mappings = [
+        (("cricket", "ipl", "icc", "bcci", "t20", "test match"), "cricket stadium players training"),
+        (("football", "soccer", "fifa", "uefa", "premier league"), "football soccer stadium training"),
+        (("tennis", "atp", "wta", "grand slam"), "tennis court player training"),
+        (("badminton", "bwf"), "badminton player training"),
+        (("formula 1", "formula one", "f1", "motogp", "motorsport"), "motorsport racing circuit"),
+        (("basketball", "nba", "wnba", "fiba"), "basketball court players training"),
+        (("olympic", "athletics", "marathon", "track and field"), "athletics track training"),
+        (("rugby",), "rugby players training"),
+        (("golf",), "golf course player swing"),
+        (("esports", "gaming"), "esports gaming tournament stage"),
+    ]
+    for terms, query in mappings:
+        if any(term in text for term in terms):
+            return query
+    return "sports stadium athletes training"
+
+
+def download_pexels_video_clip(headline, summary, index):
+    """Fetch one short Pexels B-roll clip and preserve creator/source attribution."""
+    key = os.getenv("PEXELS_API_KEY", "").strip()
+    if not key:
+        print("Pexels video B-roll skipped: PEXELS_API_KEY is not configured.")
+        return None
+    query = _pexels_broll_query(headline, summary)
+    headers = {"Authorization": key, "User-Agent": "DigitalOrbitNewsBot/1.6"}
+    try:
+        response = requests.get(
+            "https://api.pexels.com/v1/videos/search",
+            params={"query": query, "orientation": "portrait", "per_page": 8},
+            headers=headers, timeout=(10, 20),
+        )
+        response.raise_for_status()
+        for video in response.json().get("videos") or []:
+            video_id = video.get("id")
+            duration = int(video.get("duration") or 0)
+            if not video_id or duration < 4:
+                continue
+            files = [
+                item for item in (video.get("video_files") or [])
+                if str(item.get("file_type", "")).lower() in ("video/mp4", "mp4")
+                and str(item.get("link", "")).startswith("https://")
+                and int(item.get("width") or 0) >= 540
+                and int(item.get("height") or 0) >= 900
+            ]
+            if not files:
+                continue
+            files.sort(key=lambda item: (
+                0 if int(item.get("width") or 0) <= 1080 else 1,
+                abs(int(item.get("height") or 0) - 1920),
+            ))
+            clip_path = VIDEO_DIR / f"story_{index:02}_pexels_broll.mp4"
+            clip_response = requests.get(
+                files[0]["link"], headers={"User-Agent": "DigitalOrbitNewsBot/1.6"},
+                timeout=(15, 45), stream=True,
+            )
+            clip_response.raise_for_status()
+            content = bytearray()
+            for chunk in clip_response.iter_content(chunk_size=256 * 1024):
+                if not chunk:
+                    continue
+                content.extend(chunk)
+                if len(content) > 30 * 1024 * 1024:
+                    raise ValueError("Pexels video exceeded the 30 MB safety limit.")
+            if len(content) < 100_000 or b"ftyp" not in content[:32]:
+                raise ValueError("Pexels response is not a valid MP4 file.")
+            clip_path.write_bytes(content)
+            user = video.get("user") or {}
+            creator = user.get("name") or "Pexels creator"
+            creator_url = user.get("url") or ""
+            source_url = video.get("url") or "https://www.pexels.com"
+            IMAGE_ATTRIBUTIONS.append(
+                f"Pexels video B-roll (not match footage) | {creator} | "
+                f"{creator_url} | {source_url} | Pexels License | "
+                "Photos provided by Pexels: https://www.pexels.com"
+            )
+            print("PEXELS REAL MOVING B-ROLL SELECTED:", video_id, "|", query,
+                  "|", duration, "seconds | creator:", creator)
+            return clip_path
+    except Exception as error:
+        print("Pexels video B-roll unavailable:", type(error).__name__, str(error)[:180])
+    return None
+
+
 def download_pixabay_visual(headline, segment, index, visual_no):
     """Optional Pixabay image search. Requires a user-configured free API key."""
     key = os.getenv("PIXABAY_API_KEY", "").strip()
@@ -2806,6 +2895,15 @@ def make_video(headline, script, index, news_image=None, summary=""):
 
     ass = filter_path(ass_path)
     dvids_clip = DVIDS_VIDEO_CLIPS.get(index)
+    pexels_clip = None
+    try:
+        from news_quality_gate import classify_category
+        if classify_category(headline) == "SPORTS" and not (dvids_clip and Path(dvids_clip).exists()):
+            pexels_clip = download_pexels_video_clip(headline, summary, index)
+            if pexels_clip and Path(pexels_clip).exists():
+                PEXELS_VIDEO_CLIPS[index] = pexels_clip
+    except Exception as pexels_error:
+        print("Pexels sports B-roll selection skipped:", type(pexels_error).__name__, str(pexels_error)[:150])
     if dvids_clip and Path(dvids_clip).exists():
         # Real moving footage replaces the still-image slideshow; captions and
         # broadcast graphics remain layered on top.
@@ -2819,6 +2917,17 @@ def make_video(headline, script, index, news_image=None, summary=""):
             f"fade=t=out:st={max(0, duration - 0.45):.3f}:d=0.45"
         )
         print("VIDEO VISUAL SOURCE: DVIDS real moving footage.")
+    elif pexels_clip and Path(pexels_clip).exists():
+        video_filter = (
+            "scale=1080:1920:force_original_aspect_ratio=increase,"
+            "crop=1080:1920,setsar=1,fps=25,"
+            "eq=contrast=1.045:saturation=1.08:brightness=-0.008,"
+            "unsharp=5:5:0.35:3:3:0.15,vignette=PI/5,"
+            f"ass=filename='{ass}':fontsdir='/usr/share/fonts/truetype/dejavu',"
+            "fade=t=in:st=0:d=0.35,"
+            f"fade=t=out:st={max(0, duration - 0.45):.3f}:d=0.45"
+        )
+        print("VIDEO VISUAL SOURCE: Pexels licensed moving sports B-roll (not match footage).")
     else:
         video_filter = (
             "scale=1080:1920:force_original_aspect_ratio=increase,"
@@ -2874,6 +2983,9 @@ def make_video(headline, script, index, news_image=None, summary=""):
     try:
         if dvids_clip and Path(dvids_clip).exists():
             ffmpeg_inputs = ["ffmpeg", "-y", "-stream_loop", "-1", "-i", str(dvids_clip),
+                             "-i", str(audio_path)]
+        elif pexels_clip and Path(pexels_clip).exists():
+            ffmpeg_inputs = ["ffmpeg", "-y", "-stream_loop", "-1", "-i", str(pexels_clip),
                              "-i", str(audio_path)]
         else:
             ffmpeg_inputs = ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_path),
