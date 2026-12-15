@@ -3,7 +3,7 @@ name: Digital Orbit Daily Long Videos
 on:
   schedule:
     - cron: "0 9 * * *"
-      timezone: "America/New_York"
+      timezone: "Etc/UTC"
   workflow_dispatch:
 
 permissions:
