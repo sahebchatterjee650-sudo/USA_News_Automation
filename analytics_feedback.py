@@ -10,7 +10,7 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
 OUT=Path("longform_output"); OUT.mkdir(exist_ok=True)
-ET=ZoneInfo("America/New_York")
+UTC=ZoneInfo("UTC")
 
 def service():
     raw=os.getenv("YOUTUBE_ANALYTICS_TOKEN_JSON","").strip()
@@ -68,13 +68,13 @@ def main():
         if retention>0: ts["retention_sum"]+=retention; ts["retention_n"]+=1
         published=sn.get("publishedAt","")
         try:
-            hour=datetime.fromisoformat(published.replace("Z","+00:00")).astimezone(ET).hour
+            hour=datetime.fromisoformat(published.replace("Z","+00:00")).astimezone(UTC).hour
             hs=hour_stats[hour]; hs["videos"]+=1; hs["views"]+=views
             if retention>0: hs["retention_sum"]+=retention; hs["retention_n"]+=1
         except Exception: hour=None
         video_rows.append({"id":vid,"title":title,"category":category,"views_28d":views,
             "average_view_percentage":round(retention,2),"average_view_duration_seconds":float(m.get("averageViewDuration") or 0),
-            "published_at":published,"published_hour_et":hour})
+            "published_at":published,"published_hour_utc":hour})
     topics=[]
     for name,x in topic_stats.items():
         avg=x["views"]/max(1,x["videos"]); ret=x["retention_sum"]/max(1,x["retention_n"])
@@ -86,7 +86,7 @@ def main():
     hours=[]
     for hour,x in hour_stats.items():
         ret=x["retention_sum"]/max(1,x["retention_n"])
-        hours.append({"hour_et":hour,**x,"average_views":round(x["views"]/max(1,x["videos"]),1),
+        hours.append({"hour_utc":hour,**x,"average_views":round(x["views"]/max(1,x["videos"]),1),
                       "average_view_percentage":round(ret,2)})
     qualified=[x for x in hours if x["videos"]>=5]
     qualified.sort(key=lambda x:(x["average_views"]*max(.5,x["average_view_percentage"]/50)),reverse=True)
@@ -94,10 +94,10 @@ def main():
       "data_source":"YouTube Analytics API v2 read-only OAuth; own channel only",
       "video_sample_count":len(video_rows),"topic_performance":topics,
       "recommended_topics":[x["category"] for x in topics if x["score"]>0][:5],
-      "publishing_hours":hours,"recommended_hours_et":[x["hour_et"] for x in qualified[:5]],
+      "publishing_hours":hours,"recommended_hours_utc":[x["hour_utc"] for x in qualified[:5]],
       "minimum_hour_sample":5,"videos":video_rows,
       "caveats":["Topic scores are directional, not forecasts.","Publishing-hour recommendations require at least five measured videos per hour; otherwise the pipeline uses exploration/default slots.","Latest two days are excluded for reporting latency."]}
     (OUT/"analytics_feedback.json").write_text(json.dumps(payload,indent=2),encoding="utf-8")
     (OUT/"analytics_feedback.md").write_text("# Digital Orbit — Analytics feedback\n\n"+json.dumps(payload,indent=2),encoding="utf-8")
-    print("[ANALYTICS FEEDBACK] saved; measured videos:",len(video_rows),"topics:",len(topics),"qualified ET hours:",len(qualified))
+    print("[ANALYTICS FEEDBACK] saved; measured videos:",len(video_rows),"topics:",len(topics),"qualified UTC hours:",len(qualified))
 if __name__=="__main__": main()
