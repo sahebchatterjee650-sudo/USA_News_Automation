@@ -1,33 +1,32 @@
-"""Adaptive YouTube publishing slots, constrained to US Eastern 08:00-22:00."""
-from datetime import datetime, timedelta
+"""Adaptive worldwide YouTube publishing slots, available 24 hours a day."""
+from datetime import datetime, timedelta, timezone
 from math import log, sqrt
-from zoneinfo import ZoneInfo
 
-ET = ZoneInfo("America/New_York")
-SLOT_HOURS = tuple(range(8, 23, 2))
+UTC = timezone.utc
+SLOT_HOURS = tuple(range(0, 24, 2))
 MIN_LEAD = timedelta(minutes=10)
 RESERVATION_GAP = timedelta(minutes=60)
 
 
 def choose_adaptive_slot(now, hourly_stats=None, reserved_times=None):
-    """Choose a future ET slot using an upper-confidence-bound exploration score."""
+    """Choose a future UTC slot using an upper-confidence-bound exploration score."""
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
-    now = now.astimezone(ET)
+    now = now.astimezone(UTC)
     hourly_stats = hourly_stats or {}
     reserved = []
     for value in reserved_times or []:
         if isinstance(value, str):
             value = datetime.fromisoformat(value.replace("Z", "+00:00"))
         if value.tzinfo is None:
-            value = value.replace(tzinfo=ET)
-        reserved.append(value.astimezone(ET))
+            value = value.replace(tzinfo=UTC)
+        reserved.append(value.astimezone(UTC))
 
     candidates = []
     for day_offset in range(3):
         day = (now + timedelta(days=day_offset)).date()
         for hour in SLOT_HOURS:
-            candidate = datetime(day.year, day.month, day.day, hour, 0, tzinfo=ET)
+            candidate = datetime(day.year, day.month, day.day, hour, 0, tzinfo=UTC)
             if candidate < now + MIN_LEAD:
                 continue
             if any(abs(candidate - item) < RESERVATION_GAP for item in reserved):
@@ -39,7 +38,7 @@ def choose_adaptive_slot(now, hourly_stats=None, reserved_times=None):
             candidates.append((candidate, count, average))
 
     if not candidates:
-        raise RuntimeError("No unreserved US Eastern publishing slot is available in the next 3 days.")
+        raise RuntimeError("No unreserved US UTC publishing slot is available in the next 3 days.")
 
     # Prefer the earliest calendar day with a free slot; do not push a batch
     # days ahead merely because several hours have not been sampled yet.
