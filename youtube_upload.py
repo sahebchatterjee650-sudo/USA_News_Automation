@@ -427,7 +427,7 @@ def upload_long_video(video_path, headline, description, source_url="", category
     print("LONG-FORM SEO GATE PASS:", json.dumps({"title_chars":len(seo_title),"description_chars":len(seo_description),"tags":len(seo_tags)}))
     youtube = get_youtube_service()
     # Long-form releases use the previously agreed UTC schedule:
-    # 09:00, 13:00, and 17:00 UTC, with videos in the same batch 15 minutes apart.
+    # 08:00, 14:00, and 20:00 UTC, with videos in the same batch 15 minutes apart.
     now = datetime.now(UTC)
     release_slots = (8, 14, 20)
     # Use own-channel Analytics only when at least five measured uploads support a slot.
