@@ -2,9 +2,9 @@
 name: USA News Automation
 
 on:
-  # Global coverage: one verified batch every three hours, 24/7 (UTC).
+  # Global coverage: one verified batch every hour, 24/7 (UTC).
   schedule:
-    - cron: "7 */3 * * *"
+    - cron: "7 * * * *"
   workflow_dispatch:
     inputs:
       trigger_source:
@@ -37,7 +37,7 @@ jobs:
       # BATCH CONFIGURATION
       # =================================
 
-      - name: Set global three-hour newsroom configuration
+      - name: Set global hourly newsroom configuration
         env:
           EVENT_NAME: ${{ github.event_name }}
           TRIGGER_SOURCE: ${{ github.event.inputs.trigger_source || 'manual' }}
@@ -45,12 +45,12 @@ jobs:
           UTC_HOUR=$(date -u +%H)
           echo "RUN_BATCH=true" >> "$GITHUB_ENV"
           echo "BATCH_NUMBER=$UTC_HOUR" >> "$GITHUB_ENV"
-          echo "MAX_STORIES=2" >> "$GITHUB_ENV"
+          echo "MAX_STORIES=3" >> "$GITHUB_ENV"
           echo "MAX_ATTEMPTS=30" >> "$GITHUB_ENV"
           echo "BREAKING_NEWS_MODE=true" >> "$GITHUB_ENV"
           echo "PYTHONUNBUFFERED=1" >> "$GITHUB_ENV"
           echo "DIGITAL ORBIT GLOBAL NEWSROOM — UTC hour $UTC_HOUR"
-          echo "Target: up to 2 verified worldwide stories"
+          echo "Target: up to 3 verified worldwide stories"
 
       # =================================
       # PYTHON SETUP
