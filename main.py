@@ -273,7 +273,7 @@ def generate_script(keys, prompt):
 
 
 def fetch_multi_source_news():
-    """Collect recent candidate stories from publisher RSS and official US data APIs."""
+    """Collect global news, dedicated sports coverage and youth-interest discovery candidates."""
     entries = []
     headers = {"User-Agent": "DigitalOrbitNewsBot/1.2 (news research; contact via channel profile)"}
     for source_name, feed_url in RSS_FEEDS:
