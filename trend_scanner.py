@@ -23,12 +23,15 @@ REGION_QUERIES = {
         "US AI technology developments",
     ],
     "WORLDWIDE": [
-        "world news latest developments",
-        "global geopolitics world events",
-        "space discoveries astronomy science",
-        "global technology AI innovation",
+        "world news latest developments", "global geopolitics world events",
+        "space discoveries astronomy science", "global technology AI innovation",
         "climate extreme weather world news",
     ],
+    "ASIA_PACIFIC": ["Asia Pacific breaking news today", "India China Japan South Korea news", "Southeast Asia Australia New Zealand news"],
+    "EUROPE": ["Europe breaking news today", "European Union UK Germany France news"],
+    "AFRICA": ["Africa breaking news today", "African economy politics climate news"],
+    "MIDDLE_EAST": ["Middle East breaking news today", "Gulf Iran Israel regional developments"],
+    "LATIN_AMERICA": ["Latin America breaking news today", "Brazil Mexico Argentina South America news"],
 }
 STOP_WORDS = {
     "the", "and", "for", "with", "from", "that", "this", "what", "when",
