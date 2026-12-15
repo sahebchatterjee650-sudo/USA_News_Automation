@@ -623,13 +623,17 @@ def main():
     log("Official live discovery snapshot:",live_context.get("checked_at_utc","unavailable"),
         "| confirmed live metadata items:",live_context.get("live_video_count",0),
         "| policy: live streams are discovery-only; published assets require separate rights checks")
+    # NPS is the mandatory first-source priority. Other sources are fallback
+    # only after an NPS long-form video has been successfully rendered.
     source_sets=[
-        ("NASA",get_nasa()),("DVIDS",get_dvids()),
-        ("CDC",get_cdc()),("NPS",get_nps()),("LOC",get_loc()),
+        ("NPS",get_nps()),("NASA",get_nasa()),("DVIDS",get_dvids()),
+        ("CDC",get_cdc()),("LOC",get_loc()),
         ("Internet Archive",get_internet_archive())
     ]
     # Hard cap the production target at two long-form videos per daily run.
-    # NASA and DVIDS are preferred; CDC, NPS and LOC are fallback sources only.
+    # The first published/rendered long-form slot is reserved for NPS.
+    # Never silently substitute another provider if NPS cannot pass the full
+    # factual, rights, rendering and SEO gates.
     try:
         daily_target = max(1, min(2, int(os.getenv("LONGFORM_DAILY_TARGET", "2"))))
     except (TypeError, ValueError):
@@ -643,15 +647,23 @@ def main():
         attempted_sources.append(s)
         try:
             x=create(s,items,len(results)*15)
-            if x: results.append(x)
-        except Exception as e: log(s,"pipeline safely failed",type(e).__name__,str(e)[:220])
+            if x:
+                results.append(x)
+            elif s=="NPS" and not results:
+                log("NPS did not produce the mandatory first video; stopping this run instead of substituting another source.")
+                break
+        except Exception as e:
+            log(s,"pipeline safely failed",type(e).__name__,str(e)[:220])
+            if s=="NPS" and not results:
+                log("Mandatory NPS first-video slot failed; no non-NPS video will replace it in this run.")
+                break
     report={
         "date_utc":datetime.now(timezone.utc).isoformat(),
         "videos":results,
         "video_count":len(results),
         "daily_target":daily_target,
         "attempted_sources":attempted_sources,
-        "target":"Up to two long-form videos; NASA/DVIDS preferred, CDC/NPS/LOC fallback. Rights and SEO gates may safely skip a source."
+        "target":"Up to two long-form videos. NPS must produce the first video; NASA, DVIDS, CDC, LOC and Internet Archive are considered only after NPS succeeds. Rights and SEO gates may safely skip a source."
     }
     (OUT/"daily_report.json").write_text(json.dumps(report,indent=2))
     log("Finished:",len(results),"of",daily_target,"target videos. No source is forced through rights or SEO gates.")
