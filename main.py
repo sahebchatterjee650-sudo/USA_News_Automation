@@ -2352,6 +2352,72 @@ def download_pixabay_visual(headline, segment, index, visual_no):
     return None
 
 
+def download_smithsonian_visual_for_segment(headline, segment, index, visual_no):
+    """Search Smithsonian Open Access; only download assets explicitly marked CC0."""
+    api_key=os.getenv("SMITHSONIAN_API_KEY","").strip()
+    if not api_key:
+        print("Smithsonian visual search skipped: SMITHSONIAN_API_KEY is not configured.")
+        return None
+    query=clean_image_query(segment,headline)[:180]
+    headers={"User-Agent":"DigitalOrbitNewsBot/1.5 (Smithsonian Open Access research)"}
+    try:
+        response=requests.get(
+            "https://api.si.edu/openaccess/api/v1.0/search",
+            params={"api_key":api_key,"q":query,"rows":12,
+                    "fields":"id,title,unitCode,online_media,record_link"},
+            headers=headers,timeout=(10,30),
+        )
+        response.raise_for_status()
+        payload=response.json()
+        if payload.get("status") not in (None,"ok"):
+            raise ValueError("Smithsonian API returned a non-success status.")
+        rows=(payload.get("response") or {}).get("rows") or []
+        for row in rows:
+            content=row.get("content") or {}
+            media_info=(content.get("descriptiveNonRepeating") or {}).get("online_media") or {}
+            media=media_info.get("media") or []
+            if isinstance(media,dict): media=[media]
+            for item in media:
+                if not isinstance(item,dict): continue
+                usage=str(item.get("usage") or "").strip().upper()
+                if usage not in ("CC0","CC0 1.0 UNIVERSAL","CC0 1.0"):
+                    continue
+                resources=item.get("resources") or []
+                if isinstance(resources,dict): resources=[resources]
+                candidates=[]
+                for resource in resources:
+                    if not isinstance(resource,dict): continue
+                    url=str(resource.get("url") or "")
+                    if not url.startswith("https://"): continue
+                    label=str(resource.get("label") or "").lower()
+                    # Prefer larger/original resources; thumbnail is last resort.
+                    rank=0 if "original" in label or "large" in label else 1
+                    candidates.append((rank,url))
+                if not candidates:
+                    thumbnail=item.get("thumbnail")
+                    if isinstance(thumbnail,str) and thumbnail.startswith("https://"):
+                        candidates.append((2,thumbnail))
+                candidates.sort(key=lambda x:x[0])
+                for _,image_url in candidates:
+                    path=VIDEO_DIR/f"story_{index:02}_smithsonian_{visual_no:02}.jpg"
+                    try:
+                        _save_stock_photo(image_url,path,headers,min_width=500,min_height=300)
+                        title=html.unescape(str(content.get("title") or row.get("title") or "Smithsonian Open Access image"))
+                        unit=html.unescape(str(content.get("unitCode") or "Smithsonian Institution"))
+                        record_link=str(content.get("descriptiveNonRepeating",{}).get("record_link") or
+                                        f"https://www.si.edu/object/{row.get('id','')}")
+                        IMAGE_ATTRIBUTIONS.append(
+                            f"{title} | {unit} | CC0 | Smithsonian Open Access | {record_link}"
+                        )
+                        print("Smithsonian CC0 visual selected:",title)
+                        return path
+                    except Exception as error:
+                        print("Smithsonian image candidate rejected:",type(error).__name__,str(error)[:120])
+    except Exception as error:
+        print("Smithsonian Open Access search unavailable:",type(error).__name__,str(error)[:180])
+    return None
+
+
 def download_loc_visual_for_segment(headline, segment, index, visual_no):
     """Fetch a Library of Congress photo only when its item record states reusable rights."""
     query=clean_image_query(segment,headline)[:180]
@@ -2586,6 +2652,14 @@ def get_story_visuals(headline, summary, script, index, fallback_image=None):
                 )
             except Exception as error:
                 print("Library of Congress scene lookup failed:", str(error)[:160])
+
+        if not image_path:
+            try:
+                image_path = download_smithsonian_visual_for_segment(
+                    headline, segment, index, visual_no
+                )
+            except Exception as error:
+                print("Smithsonian scene lookup failed:", str(error)[:160])
 
         if not image_path:
             try:
