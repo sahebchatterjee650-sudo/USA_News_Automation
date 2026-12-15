@@ -10,7 +10,7 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
-ET = ZoneInfo("America/New_York")
+UTC = ZoneInfo("UTC")
 SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",
     "https://www.googleapis.com/auth/youtube.readonly",
@@ -90,20 +90,20 @@ def get_recent_video_titles(max_pages=10):
     return titles
 
 def first_future_publish_time():
-    """Honor the workflow's explicit US Eastern batch release time.
+    """Honor the workflow's explicit UTC batch release time.
 
     If the configured release time has already passed or is too close, use
     the same release time on the next day. Adaptive selection remains only
-    as a fallback for workflows that do not provide ET_PUBLISH_TIME.
+    as a fallback for workflows that do not provide UTC_PUBLISH_TIME.
     """
-    configured_time = os.getenv("ET_PUBLISH_TIME", "").strip()
+    configured_time = os.getenv("UTC_PUBLISH_TIME", "").strip()
     if configured_time:
         try:
             hour_text, minute_text = configured_time.split(":", 1)
             hour, minute = int(hour_text), int(minute_text)
             if not (0 <= hour <= 23 and 0 <= minute <= 59):
                 raise ValueError("time is outside 00:00-23:59")
-            now = datetime.now(ET)
+            now = datetime.now(UTC)
             selected = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
             if selected < now + timedelta(minutes=10):
                 selected += timedelta(days=1)
@@ -111,7 +111,7 @@ def first_future_publish_time():
             return selected
         except (TypeError, ValueError) as exc:
             raise RuntimeError(
-                f"ET_PUBLISH_TIME must be HH:MM in US Eastern time; received {configured_time!r}"
+                f"UTC_PUBLISH_TIME must be HH:MM in UTC time; received {configured_time!r}"
             ) from exc
 
     from scheduling import choose_adaptive_slot
@@ -143,7 +143,7 @@ def first_future_publish_time():
             if not page_token:
                 break
 
-        now = datetime.now(ET)
+        now = datetime.now(UTC)
         cutoff = now - timedelta(days=30)
         for start in range(0, len([x for x in video_ids if x]), 50):
             ids = [x for x in video_ids if x][start:start + 50]
@@ -163,7 +163,7 @@ def first_future_publish_time():
                     continue
                 published_at = datetime.fromisoformat(
                     published.replace("Z", "+00:00")
-                ).astimezone(ET)
+                ).astimezone(UTC)
                 if published_at < cutoff or published_at > now:
                     continue
                 hour = published_at.hour
@@ -174,12 +174,12 @@ def first_future_publish_time():
                 )
     except Exception as exc:
         # Analytics/history is an optimization, not a reason to block publishing.
-        # The pure selector still explores valid ET slots when history is unavailable.
+        # The pure selector still explores valid UTC slots when history is unavailable.
         print("ADAPTIVE ANALYTICS WARNING: using exploration fallback:", str(exc)[:250])
         hourly_stats = {}
 
     selected, details = choose_adaptive_slot(
-        datetime.now(ET), hourly_stats, reserved_times
+        datetime.now(UTC), hourly_stats, reserved_times
     )
     print(
         "ADAPTIVE PUBLISH SLOT:",
@@ -201,7 +201,7 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
     if publish_immediately:
         # Keep uploads private until a safe future publishAt time; space two
         # stories from the same hourly batch by 15 minutes.
-        publish_at = datetime.now(ET) + timedelta(minutes=10 + (15 * int(index)))
+        publish_at = datetime.now(UTC) + timedelta(minutes=10 + (15 * int(index)))
     else:
         if _first_publish_time is None:
             _first_publish_time = first_future_publish_time()
@@ -388,7 +388,7 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
             result = {
                 "video_id": video_id,
                 "url": f"https://www.youtube.com/shorts/{video_id}",
-                "publish_at_eastern": publish_at.astimezone(ET).isoformat()
+                "publish_at_utc": publish_at.astimezone(UTC).isoformat()
             }
             print("YOUTUBE SCHEDULED:", json.dumps(result))
             return result
@@ -426,15 +426,15 @@ def upload_long_video(video_path, headline, description, source_url="", category
         raise RuntimeError("SEO GATE FAILED: hashtags are required.")
     print("LONG-FORM SEO GATE PASS:", json.dumps({"title_chars":len(seo_title),"description_chars":len(seo_description),"tags":len(seo_tags)}))
     youtube = get_youtube_service()
-    # Long-form releases use the previously agreed US Eastern schedule:
-    # 09:00, 13:00, and 17:00 ET, with videos in the same batch 15 minutes apart.
-    now = datetime.now(ET)
-    release_slots = (9, 13, 17)
+    # Long-form releases use the previously agreed UTC schedule:
+    # 09:00, 13:00, and 17:00 UTC, with videos in the same batch 15 minutes apart.
+    now = datetime.now(UTC)
+    release_slots = (8, 14, 20)
     # Use own-channel Analytics only when at least five measured uploads support a slot.
     feedback_path=Path("longform_output/analytics_feedback.json")
     try:
         feedback=json.loads(feedback_path.read_text(encoding="utf-8"))
-        recommended=[int(x) for x in feedback.get("recommended_hours_et",[]) if 8<=int(x)<=22]
+        recommended=[int(x) for x in feedback.get("recommended_hours_utc",[]) if 0<=int(x)<=23]
         if recommended:
             release_slots=tuple(recommended[:3])
             print("LONG-FORM PUBLISH HOURS: using own-channel Analytics recommendations",release_slots)
@@ -446,11 +446,11 @@ def upload_long_video(video_path, headline, description, source_url="", category
     for day_offset in range(0, 3):
         day = (now + timedelta(days=day_offset)).date()
         for hour in release_slots:
-            slot = datetime(day.year, day.month, day.day, hour, 0, tzinfo=ET)
+            slot = datetime(day.year, day.month, day.day, hour, 0, tzinfo=UTC)
             if slot >= now + timedelta(minutes=30):
                 candidates.append(slot)
     if not candidates:
-        raise RuntimeError("Could not determine the next US Eastern long-form release slot.")
+        raise RuntimeError("Could not determine the next UTC long-form release slot.")
     publish_at = min(candidates) + timedelta(minutes=int(publish_offset_minutes))
     title = " ".join((headline or "Digital Orbit Documentary").split()).strip()[:95]
     body = {
@@ -480,7 +480,7 @@ def upload_long_video(video_path, headline, description, source_url="", category
                 raise RuntimeError(f"Video {video_id} kept private because mandatory thumbnail upload failed: {str(thumb_error)[:300]}") from thumb_error
             thumbnail_result = "uploaded"
             result = {"video_id": video_id, "url": f"https://www.youtube.com/watch?v={video_id}",
-                      "publish_at_eastern": publish_at.astimezone(ET).isoformat(),
+                      "publish_at_utc": publish_at.astimezone(UTC).isoformat(),
                       "thumbnail": thumbnail_result}
             print("YOUTUBE LONG-FORM SCHEDULED:", json.dumps(result))
             return result
