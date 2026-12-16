@@ -754,7 +754,7 @@ def create(source,items,offset):
             relevant.append(candidate)
     candidates=relevant[:8]
     if len(candidates)<1: log(source,"no topic-matched footage"); return None
-    supporting_material="\\n".join(
+    supporting_material="\n".join(
         f"RELATED OFFICIAL ASSET {i+1}: {c.get('title','')} | DATE: {c.get('date','')} | URL: {c.get('url','')} | DETAILS: {c.get('description','')[:900]}"
         for i,c in enumerate(candidates[:6]))
     prompt=f"""Create a distinctive 650-850 word English documentary for Digital Orbit, grounded ONLY in these official source records. This must feel like a carefully researched editorial documentary, not a generic automated news summary. First identify the most interesting factual question or insight that these records genuinely support. Choose the best-fitting structure for THIS story (such as a timeline, technical explainer, field report, institutional decision analysis, mission/science deep dive, or confirmed-facts-versus-unknowns investigation); do not force every video into the same structure. Build a clear beginning, evidence-led middle, and meaningful conclusion. Use specific details from the supplied records, explain why they matter, distinguish confirmed facts from uncertainty, and connect related assets only where the connection is supported. Write 5-8 substantive paragraphs with varied sentence rhythm. Do not use boilerplate openings, repeated section phrases, generic calls to action, padding, or repeat the same point in different words. Never invent facts, quotes, dates, numbers, mission status, motives, or consequences. Clearly identify archival footage as archival. If the records cannot support a genuinely useful 450+ word story without repetition or speculation, return exactly SKIP_STORY. LEAD TITLE: {item['title']} LEAD SOURCE: {item.get('url','')} LEAD DETAILS: {item['description'][:3500]} RELATED OFFICIAL RECORDS:\\n{supporting_material}"""
@@ -767,11 +767,15 @@ def create(source,items,offset):
         log(source,"ORIGINALITY GATE FAILED:",original_reason)
         return None
     log(source,"ORIGINALITY GATE PASS:",original_reason)
-    clips=[]; used=[]
+    clips=[]; used=[]; used_asset_ids=set()
     for n,c in enumerate(candidates[:8]):
         try:
+            asset_id=str(c.get("id") or c.get("direct_url") or c.get("url") or "")
+            if not asset_id or asset_id in used_asset_ids:
+                continue
             p=OUT/f"{source.lower()}_clip_{offset}_{len(clips)}.mp4"
-            if fetch_clip(c,p) and duration(p)>0: clips.append(p); used.append(c)
+            if fetch_clip(c,p) and duration(p)>0:
+                clips.append(p); used.append(c); used_asset_ids.add(asset_id)
             if len(clips)>=4: break
         except Exception as e: log(source,"clip rejected",type(e).__name__,str(e)[:120])
     if len(clips)<3:
