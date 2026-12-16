@@ -537,8 +537,17 @@ def create(source,items,offset):
     # This prevents restricted metadata from entering narration or footage selection.
     candidates=[x for x in candidates if rights_check(x)]
     log(source,"candidates after asset-level rights screening",len(candidates))
-    candidates.sort(key=lambda x:x.get("date",""),reverse=True)
+    # Prefer interview-style material when available, then use publication date.
+    # This feeds both the long-form documentary and its derived Shorts.
+    interview_terms=("interview","press conference","press briefing","media briefing",
+        "media availability","q&a","question and answer","testimony","hearing",
+        "remarks","roundtable","fireside chat","news conference","official briefing")
+    def interview_score(asset):
+        text_blob=(asset.get("title","")+" "+asset.get("description","")).lower()
+        return sum(1 for term in interview_terms if term in text_blob)
+    candidates.sort(key=lambda x:(interview_score(x),x.get("date","")),reverse=True)
     if not candidates: log(source,"no factual source item"); return None
+    log(source,"interview-style candidates",sum(1 for x in candidates if interview_score(x)>0))
     scores=analytics_topic_scores()
     if scores:
         from growth_quality import classify_topic
@@ -623,17 +632,16 @@ def main():
     log("Official live discovery snapshot:",live_context.get("checked_at_utc","unavailable"),
         "| confirmed live metadata items:",live_context.get("live_video_count",0),
         "| policy: live streams are discovery-only; published assets require separate rights checks")
-    # NPS is the mandatory first-source priority. Other sources are fallback
-    # only after an NPS long-form video has been successfully rendered.
+    # Try every independently rights-screened provider as a fallback.
+    # A missing NPS key, empty NPS catalogue, or restrictive NPS rights metadata
+    # must never block eligible NASA/DVIDS/CDC/LOC/archive long-form production.
+    # Interview-style titles/descriptions are ranked first inside each source.
     source_sets=[
-        ("NPS",get_nps()),("NASA",get_nasa()),("DVIDS",get_dvids()),
+        ("DVIDS",get_dvids()),("NASA",get_nasa()),("NPS",get_nps()),
         ("CDC",get_cdc()),("LOC",get_loc()),
         ("Internet Archive",get_internet_archive())
     ]
     # Hard cap the production target at two long-form videos per daily run.
-    # The first published/rendered long-form slot is reserved for NPS.
-    # Never silently substitute another provider if NPS cannot pass the full
-    # factual, rights, rendering and SEO gates.
     try:
         daily_target = max(1, min(2, int(os.getenv("LONGFORM_DAILY_TARGET", "2"))))
     except (TypeError, ValueError):
@@ -649,21 +657,17 @@ def main():
             x=create(s,items,len(results)*15)
             if x:
                 results.append(x)
-            elif s=="NPS" and not results:
-                log("NPS did not produce the mandatory first video; stopping this run instead of substituting another source.")
-                break
+            else:
+                log(s,"no approved long-form asset; continuing to next provider")
         except Exception as e:
-            log(s,"pipeline safely failed",type(e).__name__,str(e)[:220])
-            if s=="NPS" and not results:
-                log("Mandatory NPS first-video slot failed; no non-NPS video will replace it in this run.")
-                break
+            log(s,"pipeline safely failed; continuing to next provider",type(e).__name__,str(e)[:220])
     report={
         "date_utc":datetime.now(timezone.utc).isoformat(),
         "videos":results,
         "video_count":len(results),
         "daily_target":daily_target,
         "attempted_sources":attempted_sources,
-        "target":"Up to two long-form videos. NPS must produce the first video; NASA, DVIDS, CDC, LOC and Internet Archive are considered only after NPS succeeds. Rights and SEO gates may safely skip a source."
+        "target":"Up to two long-form videos. DVIDS, NASA, NPS, CDC, LOC and Internet Archive are tried in sequence; a source failure never blocks later providers. Interview-style assets are preferred when available. Rights and SEO gates may safely skip individual assets."
     }
     (OUT/"daily_report.json").write_text(json.dumps(report,indent=2))
     log("Finished:",len(results),"of",daily_target,"target videos. No source is forced through rights or SEO gates.")
