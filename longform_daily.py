@@ -71,17 +71,136 @@ def get_nasa():
         except Exception as e: log("NASA search:",type(e).__name__,str(e)[:140])
     return out
 def get_dvids():
+    """Search DVIDS and enrich each candidate BEFORE the rights gate is evaluated."""
     key=os.getenv("DVIDS_API_KEY","").strip()
     if not key: log("DVIDS_API_KEY missing"); return []
-    out=[]; seen=set()
-    for q in ["US Space Force satellite space technology","US military aircraft training operations","US military official interview press conference","US Department of Defense media briefing interview","US service member expert interview public affairs"]:
+    out=[]; seen=set(); detail_ok=0; rights_metadata=0; mp4_count=0
+    queries=("US Space Force satellite space technology","US military aircraft training operations",
+             "US military official interview press conference","US Department of Defense media briefing interview",
+             "US service member expert interview public affairs")
+    for q in queries:
         try:
-            j=requests.get(DVIDS+"/search",params={"api_key":key,"q":q,"type":"video","max_results":30,"sort":"publishdate","sortdir":"desc","short_description_length":300},timeout=25).json()
-            for x in j.get("results",[]):
+            response=requests.get(DVIDS+"/search",
+                params={"api_key":key,"q":q,"type":"video","max_results":30,"sort":"publishdate",
+                        "sortdir":"desc","short_description_length":1000},
+                headers={"User-Agent":UA,"Accept":"application/json"},timeout=30)
+            response.raise_for_status(); payload=response.json()
+            for x in payload.get("results",[]):
                 aid=str(x.get("id",""))
                 if not aid.startswith("video:") or aid in seen: continue
-                seen.add(aid); out.append({"source":"DVIDS","id":aid,"title":clean(x.get("title")),"description":clean(x.get("short_description"))[:4000],"url":x.get("url",""),"date":x.get("date_published",""),"credit":x.get("credit","")})
+                seen.add(aid)
+                item={"source":"DVIDS","id":aid,"title":clean(x.get("title")),
+                      "description":clean(x.get("short_description"))[:4000],
+                      "url":x.get("url",""),"date":x.get("date_published",""),
+                      "credit":clean(x.get("credit")),"rights_note":"","direct_url":""}
+                try:
+                    detail_response=requests.get(DVIDS+"/asset",
+                        params={"api_key":key,"id":aid},
+                        headers={"User-Agent":UA,"Accept":"application/json"},timeout=30)
+                    detail_response.raise_for_status()
+                    details=(detail_response.json().get("results") or {})
+                    if not isinstance(details,dict): details={}
+                    detail_ok+=1
+                    item["title"]=clean(details.get("title") or item["title"])
+                    item["description"]=clean(details.get("description") or details.get("short_description") or item["description"])[:4000]
+                    item["url"]=details.get("url") or item["url"]
+                    item["date"]=details.get("date_published") or item["date"]
+                    item["credit"]=clean(details.get("credit") or item["credit"])
+                    rights_parts=[clean(details.get(k)) for k in ("copyright","rights","usage","usage_terms","license","description")]
+                    item["rights_note"]=" | ".join(v for v in rights_parts if v)
+                    if item["rights_note"]: rights_metadata+=1
+                    files=details.get("files") or []
+                    choices=[]
+                    for asset_file in files:
+                        if not isinstance(asset_file,dict): continue
+                        u=asset_file.get("src") or asset_file.get("url") or ""
+                        try: size=int(asset_file.get("size") or 0)
+                        except (TypeError,ValueError): size=0
+                        if (u.startswith("https://") and ".mp4" in u.lower().split("?")[0]
+                                and (not size or size<=MAX_MB*1024*1024)):
+                            choices.append((int(asset_file.get("height") or 0),u))
+                    choices.sort(reverse=True)
+                    if choices:
+                        item["direct_url"]=choices[0][1]; mp4_count+=1
+                except Exception as e:
+                    log("DVIDS asset metadata unavailable; candidate will not pass rights gate",aid,type(e).__name__,str(e)[:100])
+                out.append(item)
         except Exception as e: log("DVIDS search:",type(e).__name__,str(e)[:140])
+    log("DVIDS search candidates",len(out),"asset details",detail_ok,
+        "with rights metadata",rights_metadata,"with MP4",mp4_count)
+    return out
+
+def get_noaa():
+    """Search NOAA Ocean Exploration's official WordPress media library for published video files."""
+    base="https://oceanexplorer.noaa.gov"
+    api=base+"/wp-json/wp/v2"
+    queries=("deep sea exploration","ROV underwater","ocean expedition","coral seamount",
+             "shipwreck ocean","NOAA Ocean Exploration")
+    out=[]; seen=set(); records=0; mp4_count=0; rejected=0
+    for query in queries:
+        try:
+            response=requests.get(api+"/media",
+                params={"search":query,"media_type":"video","per_page":100,"page":1,
+                        "_fields":"id,date,link,title,caption,description,source_url,mime_type,media_details,post"},
+                headers={"User-Agent":UA,"Accept":"application/json"},timeout=35)
+            if response.status_code==404:
+                log("NOAA media REST endpoint unavailable; official multimedia source skipped")
+                return []
+            response.raise_for_status()
+            rows=response.json()
+            if not isinstance(rows,list): continue
+            records+=len(rows)
+            for media in rows:
+                if not isinstance(media,dict): continue
+                mime=str(media.get("mime_type") or "").lower()
+                direct=media.get("source_url") or ""
+                if not mime.startswith("video/") or not direct.startswith("https://"): continue
+                if not re.search(r"\.(mp4|mov|m4v)(?:$|\?)",direct,re.I): continue
+                if "oceanexplorer.noaa.gov" not in direct.lower(): continue
+                if direct in seen: continue
+                mp4_count+=1
+                title=clean((media.get("title") or {}).get("rendered") if isinstance(media.get("title"),dict) else media.get("title"))
+                caption=clean((media.get("caption") or {}).get("rendered") if isinstance(media.get("caption"),dict) else media.get("caption"))
+                description=clean((media.get("description") or {}).get("rendered") if isinstance(media.get("description"),dict) else media.get("description"))
+                # Pull the parent article when WordPress supplies one; it often carries
+                # expedition context needed for a source-grounded long-form script.
+                parent_id=media.get("post")
+                parent_url=""
+                if parent_id:
+                    try:
+                        parent_response=requests.get(api+"/posts/"+str(int(parent_id)),
+                            params={"_fields":"link,title,excerpt,content,date"},
+                            headers={"User-Agent":UA},timeout=20)
+                        if parent_response.ok:
+                            parent=parent_response.json()
+                            title=clean((parent.get("title") or {}).get("rendered")) or title
+                            parent_text=clean((parent.get("content") or {}).get("rendered") or
+                                              (parent.get("excerpt") or {}).get("rendered"))
+                            description=(parent_text+" "+description+" "+caption).strip()
+                            parent_url=parent.get("link") or ""
+                    except Exception as e:
+                        log("NOAA parent context unavailable",type(e).__name__)
+                combined=" ".join((caption,description))
+                if re.search(r"\bcopyright\b|all rights reserved|permission required|used with permission|third.party copyright",combined,re.I):
+                    rejected+=1
+                    continue
+                if not title or not caption:
+                    rejected+=1
+                    continue
+                source_page=parent_url or media.get("link") or base+"/multimedia/"
+                seen.add(direct)
+                out.append({"source":"NOAA","id":str(media.get("id") or direct),
+                    "title":title,"description":(description+" "+caption)[:4000],
+                    "url":source_page,"direct_url":direct,"date":media.get("date",""),
+                    "credit":"NOAA Ocean Exploration",
+                    "rights_note":"NOAA Ocean Exploration media policy: site media is public domain unless the individual caption identifies copyrighted material; caption checked and no copyright/reuse restriction found."})
+        except requests.HTTPError as e:
+            status=e.response.status_code if e.response is not None else "unknown"
+            log("NOAA media API HTTP error",status,query)
+        except Exception as e:
+            log("NOAA media search:",query,type(e).__name__,str(e)[:140])
+    log("NOAA official media API records",records,"video files",mp4_count,
+        "rights/metadata rejected",rejected,"eligible candidates",len(out))
     return out
 
 def _walk_media(obj):
@@ -637,7 +756,7 @@ def main():
     # must never block eligible NASA/DVIDS/CDC/LOC/archive long-form production.
     # Interview-style titles/descriptions are ranked first inside each source.
     source_sets=[
-        ("DVIDS",get_dvids()),("NASA",get_nasa()),("NPS",get_nps()),
+        ("DVIDS",get_dvids()),("NASA",get_nasa()),("NOAA",get_noaa()),("NPS",get_nps()),
         ("CDC",get_cdc()),("LOC",get_loc()),
         ("Internet Archive",get_internet_archive())
     ]
@@ -667,7 +786,7 @@ def main():
         "video_count":len(results),
         "daily_target":daily_target,
         "attempted_sources":attempted_sources,
-        "target":"Up to two long-form videos. DVIDS, NASA, NPS, CDC, LOC and Internet Archive are tried in sequence; a source failure never blocks later providers. Interview-style assets are preferred when available. Rights and SEO gates may safely skip individual assets."
+        "target":"Up to two long-form videos. DVIDS, NASA, NOAA, NPS, CDC, LOC and Internet Archive are tried in sequence; a source failure never blocks later providers. Interview-style assets are preferred when available. Rights and SEO gates may safely skip individual assets."
     }
     (OUT/"daily_report.json").write_text(json.dumps(report,indent=2))
     log("Finished:",len(results),"of",daily_target,"target videos. No source is forced through rights or SEO gates.")
