@@ -556,6 +556,34 @@ def duration(path):
     p=subprocess.run(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(path)],capture_output=True,text=True,timeout=30)
     return float(p.stdout.strip()) if p.returncode==0 and p.stdout.strip() else 0
 def voice(text,path): asyncio.run(edge_tts.Communicate(text,"en-US-AndrewNeural").save(str(path)))
+
+def originality_gate(title,narration):
+    """Reject thin, repetitive, or near-duplicate narration before rendering."""
+    words=re.findall(r"[a-z0-9']+",(narration or "").lower())
+    if len(words)<450:
+        return False,"narration is too short"
+    if len(set(words))/max(1,len(words))<0.36:
+        return False,"low vocabulary diversity"
+    sentences=[re.sub(r"[^a-z0-9 ]","",x.lower()).strip()
+               for x in re.split(r"(?<=[.!?])\\s+",narration) if len(x.split())>=5]
+    if len(sentences)<8 or len(set(sentences))/max(1,len(sentences))<0.92:
+        return False,"repeated or insufficiently developed sentences"
+    shingles={tuple(words[i:i+5]) for i in range(max(0,len(words)-4))}
+    for path in OUT.glob("*.json"):
+        try:
+            prior=json.loads(path.read_text(encoding="utf-8"))
+            prior_text=prior.get("narration","")
+            prior_words=re.findall(r"[a-z0-9']+",prior_text.lower())
+            if len(prior_words)<250:
+                continue
+            prior_shingles={tuple(prior_words[i:i+5]) for i in range(max(0,len(prior_words)-4))}
+            similarity=len(shingles & prior_shingles)/max(1,len(shingles | prior_shingles))
+            if similarity>=0.52:
+                return False,f"near-duplicate narration detected against {path.name} ({similarity:.2f})"
+        except Exception:
+            continue
+    return True,"originality checks passed"
+
 def render(source,item,clips,narration):
     """Render a narrated long-form video with burned-in captions; fail closed if voiceover fails."""
     slug=re.sub(r"[^a-z0-9]+","_",item["title"].lower())[:50].strip("_")
@@ -570,7 +598,7 @@ def render(source,item,clips,narration):
     if not parts or total<=0: raise RuntimeError("No valid footage duration available.")
     concat=OUT/f"{source}_{slug}_concat.txt"
     concat.write_text("\n".join("file '"+p.resolve().as_posix()+"'" for p in parts)+"\n",encoding="utf-8")
-    base=["ffmpeg","-y","-stream_loop","-1","-f","concat","-safe","0","-i",str(concat)]
+    base=["ffmpeg","-y","-f","concat","-safe","0","-i",str(concat)]
     if not narration or len(narration.split()) < 450:
         raise RuntimeError("A 450+ word source-grounded narration is mandatory for long-form publication.")
     voice(narration,audio)
@@ -579,6 +607,8 @@ def render(source,item,clips,narration):
     render_duration=duration(audio)
     if render_duration<=0:
         raise RuntimeError("Could not measure mandatory long-form narration duration.")
+    if total < render_duration*1.05:
+        raise RuntimeError(f"Insufficient unique footage ({total:.1f}s) for narration ({render_duration:.1f}s); refusing to loop/recycle visuals.")
     captions=OUT/f"{source}_{slug}.srt"
     sentences=[x.strip() for x in re.split(r"(?<=[.!?])\s+",narration) if x.strip()]
     chunks=[]; current=[]
@@ -724,11 +754,19 @@ def create(source,items,offset):
             relevant.append(candidate)
     candidates=relevant[:8]
     if len(candidates)<1: log(source,"no topic-matched footage"); return None
-    prompt=f"""Write a 650-850 word original English documentary voiceover for Digital Orbit using ONLY the official source details below. Include an engaging but factual opening, background, what the source confirms, relevant context, and what remains unknown. Do not invent facts, quotes, dates, numbers, mission status, motives, or consequences. Clearly identify archival footage as archival. If the supplied material cannot support 450 words without repetition or speculation, return exactly SKIP_STORY. TITLE: {item['title']} SOURCE: {item.get('url','')} DETAILS: {item['description'][:3500]}"""
+    supporting_material="\\n".join(
+        f"RELATED OFFICIAL ASSET {i+1}: {c.get('title','')} | DATE: {c.get('date','')} | URL: {c.get('url','')} | DETAILS: {c.get('description','')[:900]}"
+        for i,c in enumerate(candidates[:6]))
+    prompt=f"""Create a distinctive 650-850 word English documentary for Digital Orbit, grounded ONLY in these official source records. This must feel like a carefully researched editorial documentary, not a generic automated news summary. First identify the most interesting factual question or insight that these records genuinely support. Choose the best-fitting structure for THIS story (such as a timeline, technical explainer, field report, institutional decision analysis, mission/science deep dive, or confirmed-facts-versus-unknowns investigation); do not force every video into the same structure. Build a clear beginning, evidence-led middle, and meaningful conclusion. Use specific details from the supplied records, explain why they matter, distinguish confirmed facts from uncertainty, and connect related assets only where the connection is supported. Write 5-8 substantive paragraphs with varied sentence rhythm. Do not use boilerplate openings, repeated section phrases, generic calls to action, padding, or repeat the same point in different words. Never invent facts, quotes, dates, numbers, mission status, motives, or consequences. Clearly identify archival footage as archival. If the records cannot support a genuinely useful 450+ word story without repetition or speculation, return exactly SKIP_STORY. LEAD TITLE: {item['title']} LEAD SOURCE: {item.get('url','')} LEAD DETAILS: {item['description'][:3500]} RELATED OFFICIAL RECORDS:\\n{supporting_material}"""
     narration=gemini(prompt)
     if not narration or len(narration.split()) < 450 or len(narration.split()) > 1000:
         log(source,"skipped: no sufficiently detailed source-grounded long-form narration")
         return None
+    original,original_reason=originality_gate(item["title"],narration)
+    if not original:
+        log(source,"ORIGINALITY GATE FAILED:",original_reason)
+        return None
+    log(source,"ORIGINALITY GATE PASS:",original_reason)
     clips=[]; used=[]
     for n,c in enumerate(candidates[:8]):
         try:
@@ -736,7 +774,9 @@ def create(source,items,offset):
             if fetch_clip(c,p) and duration(p)>0: clips.append(p); used.append(c)
             if len(clips)>=4: break
         except Exception as e: log(source,"clip rejected",type(e).__name__,str(e)[:120])
-    if not clips: log(source,"no usable video assets"); return None
+    if len(clips)<3:
+        log(source,"skipped: at least 3 distinct rights-cleared footage assets are required; found",len(clips))
+        return None
     video=render(source,item,clips,narration)
     thumbnail=make_thumbnail(clips[0],item,video.with_suffix(".jpg"))
     sources=[{"title":x["title"],"url":x.get("url",""),"credit":x.get("credit","")} for x in used]
@@ -780,7 +820,8 @@ def create(source,items,offset):
     category=__import__("growth_quality").classify_topic(title,source_detail)[0]
     (video.with_suffix(".json")).write_text(json.dumps({
         "source":source,"title":title,"description":desc,"tags":tags,"seo_gate":"PASS",
-        "assets":sources,"narration":narration,
+        "assets":sources,"narration":narration,"originality_gate":"PASS",
+        "originality_notes":{"word_count":len(narration.split()),"distinct_rights_cleared_assets":len(used),"no_visual_looping":True},
         "live_discovery_context":live_discovery_snapshot(),
         "analytics_topic_score":scores.get(category,0)
     },indent=2))
