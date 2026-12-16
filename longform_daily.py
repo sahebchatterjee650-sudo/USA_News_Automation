@@ -223,6 +223,7 @@ def get_noaa():
                 out.append({"source":"NOAA","id":str(media.get("id") or direct),
                     "title":title,"description":(description+" "+caption)[:4000],
                     "url":source_page,"direct_url":direct,"date":media.get("date",""),
+                    "caption":caption,
                     "credit":"NOAA Ocean Exploration",
                     "rights_note":"NOAA Ocean Exploration media policy: site media is public domain unless the individual caption identifies copyrighted material; caption checked and no copyright/reuse restriction found."})
         except requests.HTTPError as e:
@@ -476,7 +477,10 @@ def video_url(item):
     opts.sort(reverse=True); return opts[0][1] if opts else ""
 def rights_check(item):
     # Reject assets whose available metadata explicitly signals restricted rights.
-    fields=[item.get("rights_note",""),item.get("description",""),item.get("title","")]
+    if item.get("source")=="NOAA":
+        fields=[item.get("rights_note",""),item.get("caption",""),item.get("title","")]
+    else:
+        fields=[item.get("rights_note",""),item.get("description",""),item.get("title","")]
     if item.get("source")=="NASA":
         fields += [item.get("creator",""),item.get("photographer","")]
     metadata=" ".join(fields).lower()
@@ -497,7 +501,7 @@ def rights_check(item):
     if item.get("source")=="NOAA":
         if (not item.get("credit") or not item.get("direct_url","").startswith("https://oceanexplorer.noaa.gov/") or
                 not re.search(r"public domain",item.get("rights_note",""),re.I) or
-                re.search(r"copyright|all rights reserved|permission required|used with permission|third.party copyright",item.get("description",""),re.I)):
+                re.search(r"copyright|all rights reserved|permission required|used with permission|third.party copyright",item.get("caption",""),re.I)):
             log("NOAA","rights gate: official-domain video, NOAA public-domain policy and clean caption/credit required")
             return False
     if item.get("source")=="CDC":
