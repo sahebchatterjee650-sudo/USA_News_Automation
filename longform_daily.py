@@ -565,7 +565,7 @@ def originality_gate(title,narration):
     if len(set(words))/max(1,len(words))<0.36:
         return False,"low vocabulary diversity"
     sentences=[re.sub(r"[^a-z0-9 ]","",x.lower()).strip()
-               for x in re.split(r"(?<=[.!?])\\s+",narration) if len(x.split())>=5]
+               for x in re.split(r"(?<=[.!?])\s+",narration) if len(x.split())>=5]
     if len(sentences)<8 or len(set(sentences))/max(1,len(sentences))<0.92:
         return False,"repeated or insufficiently developed sentences"
     shingles={tuple(words[i:i+5]) for i in range(max(0,len(words)-4))}
