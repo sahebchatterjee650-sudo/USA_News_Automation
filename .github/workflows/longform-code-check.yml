@@ -1,0 +1,48 @@
+name: Digital Orbit Longform Source Code Check
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "longform_daily.py"
+      - "requirements.txt"
+      - ".github/workflows/longform-code-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: digital-orbit-longform-code-check
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile and validate source integrations
+        run: |
+          python -m py_compile longform_daily.py
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+
+          source = Path("longform_daily.py").read_text(encoding="utf-8")
+          tree = ast.parse(source)
+          functions = {node.name for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+          required = {"get_dvids", "get_noaa", "rights_check", "fetch_clip", "create", "main"}
+          missing = sorted(required - functions)
+          if missing:
+              raise SystemExit("Missing required production functions: " + ", ".join(missing))
+          for token in ('("DVIDS",get_dvids())', '("NOAA",get_noaa())'):
+              if token not in source:
+                  raise SystemExit("Production source registration missing: " + token)
+          print("PASS: Python syntax, DVIDS metadata enrichment path, NOAA media source, and production registration.")
+          PY
