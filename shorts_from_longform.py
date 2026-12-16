@@ -25,6 +25,22 @@ def gemini(prompt):
         except Exception as exc: log("script generation failed",type(exc).__name__,str(exc)[:180])
     return None
 
+def shorts_originality_gate(script,existing_scripts):
+    """Reject repeated Shorts scripts so each clip contributes a distinct angle."""
+    words=re.findall(r"[a-z0-9']+",(script or "").lower())
+    if len(words)<45 or len(set(words))/max(1,len(words))<0.38:
+        return False,"short script lacks sufficient substance or vocabulary variety"
+    shingles={tuple(words[i:i+4]) for i in range(max(0,len(words)-3))}
+    for previous in existing_scripts:
+        prior_words=re.findall(r"[a-z0-9']+",str(previous or "").lower())
+        if len(prior_words)<35:
+            continue
+        prior_shingles={tuple(prior_words[i:i+4]) for i in range(max(0,len(prior_words)-3))}
+        similarity=len(shingles & prior_shingles)/max(1,len(shingles | prior_shingles))
+        if similarity>=0.35:
+            return False,f"near-duplicate Short script ({similarity:.2f})"
+    return True,"distinct Short script"
+
 def stamp(seconds):
     cs=max(0,int(seconds*100)); h,cs=divmod(cs,360000); m,cs=divmod(cs,6000); s,cs=divmod(cs,100)
     return f"{h}:{m:02}:{s:02}.{cs:02}"
@@ -65,6 +81,9 @@ def render(master,script,index,slug):
     ok,reason=validate_shorts_duration(duration)
     if not ok: raise RuntimeError("Shorts duration gate: "+reason)
     build_captions(script,duration,ass)
+    master_probe=subprocess.run(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(master)],capture_output=True,text=True,check=True,timeout=30)
+    master_duration=float(master_probe.stdout.strip())
+    seek=min(max(0.0,(int(index)-1)*max(duration,30.0)),max(0.0,master_duration-duration-1.0))
     ass_path=ass.resolve().as_posix().replace("\\","\\\\").replace(":","\\:").replace("'","\\'")
     vf=("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,"
         "eq=contrast=1.04:saturation=1.08,unsharp=5:5:0.3:3:3:0.1,"
@@ -75,7 +94,7 @@ def render(master,script,index,slug):
         "drawbox=x=0:y=1770:w=1080:h=150:color=0x061426@0.82:t=fill,"
         "drawtext=text='FULL STORY ON DIGITAL ORBIT':fontfile='/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf':"
         "fontsize=32:fontcolor=white:x=(w-text_w)/2:y=1820")
-    subprocess.run(["ffmpeg","-y","-stream_loop","-1","-i",str(master),"-i",str(audio),"-vf",vf,
+    subprocess.run(["ffmpeg","-y","-ss",f"{seek:.2f}","-stream_loop","-1","-i",str(master),"-i",str(audio),"-vf",vf,
         "-map","0:v:0","-map","1:a:0","-t",str(duration),"-c:v","libx264","-preset","veryfast",
         "-crf","22","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k","-movflags","+faststart",str(video)],
         check=True,capture_output=True,timeout=900)
@@ -87,6 +106,16 @@ def main():
     upload=os.getenv("LONGFORM_SHORTS_UPLOAD_ENABLED","false").lower()=="true"
     metas=sorted(OUT.glob("*.json"))
     created=[]; idx=0
+    existing_scripts=[]
+    for prior_path in SHORTS.glob("*.json"):
+        try:
+            prior=json.loads(prior_path.read_text(encoding="utf-8"))
+            if prior.get("script"): existing_scripts.append(prior["script"])
+            for prior_video in prior.get("videos",[]):
+                if isinstance(prior_video,dict) and prior_video.get("script"):
+                    existing_scripts.append(prior_video["script"])
+        except Exception:
+            continue
     for meta_path in metas:
         try: meta=json.loads(meta_path.read_text(encoding="utf-8"))
         except Exception: continue
@@ -102,11 +131,14 @@ def main():
             script=" ".join(str(draft.get("script","")).split()).strip()
             if not 55<=len(script.split())<=80 or not 20<=len(title)<=100:
                 log("skip; script/title length failed",meta_path.name,variation); continue
+            ok,reason=shorts_originality_gate(script,existing_scripts+[x.get("script","") for x in created])
+            if not ok:
+                log("skip; Shorts originality gate failed",meta_path.name,variation,reason); continue
             idx+=1; slug=re.sub(r"[^a-z0-9]+","_",title.lower()).strip("_")[:42] or "story"
             try:
                 video=render(master,script,idx,slug)
                 result={"master":master.name,"title":title,"script":script,"video":video.name,
-                        "source_url":source_url,"seo_gate":"PENDING_UPLOAD_QC","created_utc":datetime.now(timezone.utc).isoformat()}
+                        "source_url":source_url,"seo_gate":"PENDING_UPLOAD_QC","originality_gate":"PASS","visual_segment_seek_seconds":seek,"created_utc":datetime.now(timezone.utc).isoformat()}
                 # Upload routine rebuilds description/tags from the title and narration and enforces its own SEO gate.
                 if upload:
                     from youtube_upload import upload_video
