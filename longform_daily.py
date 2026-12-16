@@ -803,18 +803,34 @@ def main():
         daily_target = 2
     results=[]
     attempted_sources=[]
+    source_diagnostics={}
+    for source_name,source_items in source_sets:
+        descriptive=[item for item in source_items if len(item.get("description","").split())>25]
+        approved=[item for item in descriptive if rights_check(item)]
+        source_diagnostics[source_name]={
+            "discovered":len(source_items),
+            "with_sufficient_description":len(descriptive),
+            "rights_approved":len(approved),
+            "attempted":False,
+            "produced":False
+        }
+        log(source_name,"source diagnostics",json.dumps(source_diagnostics[source_name]))
     for i,(s,items) in enumerate(source_sets):
         if len(results) >= daily_target:
             log("Daily long-form target reached; remaining sources are fallback-only and will not be processed.")
             break
         attempted_sources.append(s)
+        source_diagnostics[s]["attempted"]=True
         try:
             x=create(s,items,len(results)*15)
             if x:
                 results.append(x)
+                source_diagnostics[s]["produced"]=True
+                source_diagnostics[s]["output"]=x
             else:
                 log(s,"no approved long-form asset; continuing to next provider")
         except Exception as e:
+            source_diagnostics[s]["error"]=type(e).__name__+": "+str(e)[:180]
             log(s,"pipeline safely failed; continuing to next provider",type(e).__name__,str(e)[:220])
     report={
         "date_utc":datetime.now(timezone.utc).isoformat(),
@@ -822,7 +838,8 @@ def main():
         "video_count":len(results),
         "daily_target":daily_target,
         "attempted_sources":attempted_sources,
-        "target":"Up to two long-form videos. DVIDS, NASA, NOAA, NPS, CDC, LOC and Internet Archive are tried in sequence; a source failure never blocks later providers. Interview-style assets are preferred when available. Rights and SEO gates may safely skip individual assets."
+        "source_diagnostics":source_diagnostics,
+        "target":"Up to two long-form videos. DVIDS, NOAA, NASA, NPS, CDC, LOC and Internet Archive are tried in sequence; a source failure never blocks later providers. Interview-style assets are preferred when available. Rights and SEO gates may safely skip individual assets."
     }
     (OUT/"daily_report.json").write_text(json.dumps(report,indent=2))
     log("Finished:",len(results),"of",daily_target,"target videos. No source is forced through rights or SEO gates.")
