@@ -766,7 +766,7 @@ def create(source,items,offset):
     if not narration or len(narration.split()) < 450 or len(narration.split()) > 1000:
         log(source,"skipped: no sufficiently detailed source-grounded long-form narration")
         return None
-    source_material="\\n".join([item.get("title",""),item.get("description",""),supporting_material])
+    source_material="\n".join([item.get("title",""),item.get("description",""),supporting_material])
     original,original_reason=originality_gate(item["title"],narration,source_material)
     if not original:
         log(source,"ORIGINALITY GATE FAILED:",original_reason)
