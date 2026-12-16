@@ -225,7 +225,7 @@ def get_noaa():
                     "url":source_page,"direct_url":direct,"date":media.get("date",""),
                     "caption":caption,
                     "credit":"NOAA Ocean Exploration",
-                    "rights_note":"NOAA Ocean Exploration media policy: site media is public domain unless the individual caption identifies copyrighted material; caption checked and no copyright/reuse restriction found."})
+                    "rights_note":"NOAA Ocean Exploration policy: site media is public domain unless the individual caption states a reuse exception; individual caption reviewed and no exception found."})
         except requests.HTTPError as e:
             status=e.response.status_code if e.response is not None else "unknown"
             log("NOAA media API HTTP error",status,query)
