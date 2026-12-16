@@ -6,6 +6,7 @@ on:
     paths:
       - "longform_daily.py"
       - "youtube_upload.py"
+      - "shorts_from_longform.py"
       - "requirements.txt"
       - ".github/workflows/longform-code-check.yml"
   workflow_dispatch:
@@ -30,7 +31,7 @@ jobs:
           python-version: "3.12"
       - name: Compile and validate source integrations
         run: |
-          python -m py_compile longform_daily.py
+          python -m py_compile longform_daily.py youtube_upload.py shorts_from_longform.py
           python - <<'PY'
           import ast
           from pathlib import Path
@@ -45,6 +46,11 @@ jobs:
           for token in ('("DVIDS",get_dvids())', '("NOAA",get_noaa())'):
               if token not in source:
                   raise SystemExit("Production source registration missing: " + token)
+          shorts_source = Path("shorts_from_longform.py").read_text(encoding="utf-8")
+          shorts_tree = ast.parse(shorts_source)
+          shorts_functions = {node.name for node in shorts_tree.body if isinstance(node, ast.FunctionDef)}
+          if "shorts_originality_gate" not in shorts_functions:
+              raise SystemExit("Shorts originality gate is missing.")
           uploader = Path("youtube_upload.py").read_text(encoding="utf-8")
           uploader_tree = ast.parse(uploader)
           upload_long = next((n for n in uploader_tree.body if isinstance(n, ast.FunctionDef) and n.name == "upload_long_video"), None)
@@ -52,5 +58,5 @@ jobs:
               raise SystemExit("Synthetic-media disclosure must be controlled by the actual media assessment.")
           if '"containsSyntheticMedia": bool(contains_synthetic_media)' not in uploader:
               raise SystemExit("Long-form upload must disclose synthetic media only when the content assessment requires it.")
-          print("PASS: Python syntax, source integrations, originality gate, and content-accurate synthetic-media disclosure.")
+          print("PASS: Python syntax, source integrations, long-form and Shorts originality gates, and content-accurate synthetic-media disclosure.")
           PY
