@@ -758,9 +758,11 @@ def create(source,items,offset):
                 keyword_phrases.append(phrase)
             if len(keyword_phrases)>=6: break
         if len(keyword_phrases)>=6: break
+    source_tags={"NOAA":["NOAA Ocean Exploration","underwater exploration","deep sea science","ocean discovery"],
+                 "DVIDS":["U.S. military footage","Department of Defense","official military briefing"]}
     tags=list(dict.fromkeys(["Digital Orbit",source,"official "+source+" footage",
         "science and technology","documentary explainer","space and science"]+
-        keyword_phrases+keyword_words[:10]))[:20]
+        source_tags.get(source,[])+keyword_phrases+keyword_words[:10]))[:20]
     desc=(f"{title}\n\n"
           f"What is happening, what the official source confirms, and the context behind this story. "
           f"Digital Orbit brings together relevant {source} material to help viewers understand "
@@ -784,7 +786,7 @@ def create(source,items,offset):
     },indent=2))
     if os.getenv("LONGFORM_UPLOAD_ENABLED","false").lower()=="true":
         from youtube_upload import upload_long_video
-        log("Upload result",upload_long_video(video,title,desc,item.get("url",""),"28" if source=="NASA" else "25",offset,thumbnail,tags))
+        log("Upload result",upload_long_video(video,title,desc,item.get("url",""),"28" if source in ("NASA","NOAA") else "25",offset,thumbnail,tags))
     log(source,"rendered",video); return str(video)
 def main():
     for x in ("ffmpeg","ffprobe"): subprocess.run([x,"-version"],check=True,capture_output=True)
