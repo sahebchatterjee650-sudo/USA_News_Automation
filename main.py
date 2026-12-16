@@ -3233,11 +3233,11 @@ def main():
             "ratelimitexceeded", "userratelimitexceeded", "429"
         ))
         if quota_limited:
-            print(
-                "YOUTUBE READ QUOTA EXHAUSTED: continuing production without "
-                "channel-history duplicate lookup. RSS and in-run duplicate checks remain active."
-            )
-            published_titles = set()
+            raise RuntimeError(
+                "YOUTUBE READ QUOTA EXHAUSTED: refusing this production batch because "
+                "channel-history duplicate verification is unavailable. This fail-closed "
+                "guard prevents previously uploaded stories from being reposted."
+            ) from duplicate_check_error
         else:
             raise RuntimeError(
                 "YouTube channel lookup failed for a non-quota reason. "
