@@ -82,7 +82,7 @@ def get_dvids():
         try:
             response=requests.get(DVIDS+"/search",
                 params={"api_key":key,"q":q,"type":"video","max_results":30,"sort":"publishdate",
-                        "sortdir":"desc","short_description_length":1000},
+                        "sortdir":"desc","short_description_length":300},
                 headers={"User-Agent":UA,"Accept":"application/json"},timeout=30)
             response.raise_for_status(); payload=response.json()
             for x in payload.get("results",[]):
@@ -106,8 +106,29 @@ def get_dvids():
                     item["url"]=details.get("url") or item["url"]
                     item["date"]=details.get("date_published") or item["date"]
                     item["credit"]=clean(details.get("credit") or item["credit"])
-                    rights_parts=[clean(details.get(k)) for k in ("copyright","rights","usage","usage_terms","license","description")]
+                    rights_parts=[clean(details.get(k)) for k in ("copyright","rights","usage","usage_terms","license")]
                     item["rights_note"]=" | ".join(v for v in rights_parts if v)
+                    # DVIDS states API media is free for commercial use and its
+                    # copyright policy says media is public domain unless another
+                    # copyright status is indicated. Inspect the individual asset
+                    # page for explicit exceptions before relying on that default.
+                    page_url=item.get("url","")
+                    if page_url.startswith("https://www.dvidshub.net/"):
+                        try:
+                            page=requests.get(page_url,headers={"User-Agent":UA},timeout=20)
+                            page.raise_for_status()
+                            page_text=clean(re.sub(r"<script[^>]*>.*?</script>|<style[^>]*>.*?</style>"," ",page.text,flags=re.I|re.S))
+                            explicit=re.findall(r"copyrighted material|all rights reserved|used with permission|permission required|third.party copyright|copyright owner[^.]{0,180}",page_text,re.I)
+                            if explicit:
+                                item["rights_note"]+=" | Asset page restriction: "+"; ".join(dict.fromkeys(explicit))
+                            elif not item["rights_note"]:
+                                item["rights_note"]="DVIDS API terms permit commercial use; DVIDS copyright policy: public domain unless another copyright status is indicated; individual asset page checked and no explicit exception found."
+                        except Exception as page_error:
+                            # If the asset page cannot be inspected and API metadata
+                            # has no explicit rights statement, fail closed.
+                            if not item["rights_note"]:
+                                item["rights_note"]="Asset page rights status could not be verified."
+                            log("DVIDS asset page rights check unavailable",type(page_error).__name__)
                     if item["rights_note"]: rights_metadata+=1
                     files=details.get("files") or []
                     choices=[]
