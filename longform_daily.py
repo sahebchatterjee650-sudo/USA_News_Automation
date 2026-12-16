@@ -463,6 +463,12 @@ def rights_check(item):
                 (rights and not re.search(r"public domain|no known restrictions",rights,re.I))):
             log("NASA","rights gate: missing NASA asset identity/center or explicit restriction; skipped")
             return False
+    if item.get("source")=="NOAA":
+        if (not item.get("credit") or not item.get("direct_url","").startswith("https://oceanexplorer.noaa.gov/") or
+                not re.search(r"public domain",item.get("rights_note",""),re.I) or
+                re.search(r"copyright|all rights reserved|permission required|used with permission|third.party copyright",item.get("description",""),re.I)):
+            log("NOAA","rights gate: official-domain video, NOAA public-domain policy and clean caption/credit required")
+            return False
     if item.get("source")=="CDC":
         if not item.get("credit") or not re.search(r"public domain",item.get("rights_note",""),re.I):
             log("CDC","rights gate: explicit public-domain statement and CDC credit required")
