@@ -38,6 +38,31 @@ Dialogue: 0,0:00:00.00,0:00:07.00,Default,,0,0,0,,{\\an5\\pos(540,1510)}DIGITAL 
             self.assertTrue(any(x["codec_type"]=="audio" for x in streams))
             self.assertGreater(output.stat().st_size,50000)
 
+
+    def test_longform_originality_requires_source_grounding_and_paragraphs(self):
+        from longform_daily import originality_gate
+        source = ("NASA spacecraft mission telescope orbit science instrument research "
+                  "planet observations data launch center engineer operations findings " * 12)
+        paragraphs = []
+        for i in range(6):
+            paragraphs.append(
+                f"NASA spacecraft mission {i} explains the telescope instrument observations "
+                "and research findings. The mission team reported science data from the orbit "
+                "and described how the instrument collected measurements during operations. "
+                "Engineers reviewed the observations and explained the limits of the findings. "
+                "The source record identifies the spacecraft, the instrument, and the mission "
+                "context without making claims beyond the available evidence."
+            )
+        narration = "\\n\\n".join(paragraphs)
+        ok, reason = originality_gate("NASA spacecraft mission", narration, source)
+        self.assertTrue(ok, reason)
+        weak_ok, weak_reason = originality_gate(
+            "NASA spacecraft mission", narration,
+            "unrelated cooking recipe ingredients kitchen baking pastry " * 20
+        )
+        self.assertFalse(weak_ok)
+        self.assertIn("grounding", weak_reason)
+
     def test_workflow_has_upload_gates_and_artifacts(self):
         workflow=Path(".github/workflows/longform-daily.yml").read_text(encoding="utf-8")
         self.assertIn('LONGFORM_UPLOAD_ENABLED: "true"',workflow)
