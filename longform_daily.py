@@ -81,13 +81,14 @@ def get_dvids():
     for q in queries:
         try:
             response=requests.get(DVIDS+"/search",
-                params={"api_key":key,"q":q,"type":"video","max_results":30,"sort":"publishdate",
+                params={"api_key":key,"q":q,"type":"video","max_results":15,"sort":"publishdate",
                         "sortdir":"desc","short_description_length":300},
                 headers={"User-Agent":UA,"Accept":"application/json"},timeout=30)
             response.raise_for_status(); payload=response.json()
             for x in payload.get("results",[]):
                 aid=str(x.get("id",""))
                 if not aid.startswith("video:") or aid in seen: continue
+                if len(clean(x.get("short_description")).split()) < 12: continue
                 seen.add(aid)
                 item={"source":"DVIDS","id":aid,"title":clean(x.get("title")),
                       "description":clean(x.get("short_description"))[:4000],
