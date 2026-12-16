@@ -400,8 +400,8 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
 
     raise RuntimeError(f"YouTube upload failed after 3 attempts: {last_error}")
 
-def upload_long_video(video_path, headline, description, source_url="", category_id="25", publish_offset_minutes=0, thumbnail_path=None, seo_tags=None):
-    """Upload a long-form video privately and schedule it for public release."""
+def upload_long_video(video_path, headline, description, source_url="", category_id="25", publish_offset_minutes=0, thumbnail_path=None, seo_tags=None, contains_synthetic_media=False):
+    """Upload a long-form video privately; disclose realistic synthetic/altered media when actually present."""
     path = Path(video_path)
     if not path.exists() or path.stat().st_size < 1_000_000:
         raise RuntimeError(f"Long-form video missing or too small: {path}")
@@ -459,7 +459,7 @@ def upload_long_video(video_path, headline, description, source_url="", category
                     "tags": seo_tags[:15]},
         "status": {"privacyStatus": "private",
                    "publishAt": publish_at.astimezone(ZoneInfo("UTC")).isoformat().replace("+00:00", "Z"),
-                   "selfDeclaredMadeForKids": False, "containsSyntheticMedia": True}
+                   "selfDeclaredMadeForKids": False, "containsSyntheticMedia": bool(contains_synthetic_media)}
     }
     last_error = None
     video_id = None
