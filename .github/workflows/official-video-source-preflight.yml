@@ -43,8 +43,9 @@ jobs:
           report = []
           for name, fetch in (("DVIDS", get_dvids), ("NOAA", get_noaa)):
               items = fetch()
-              approved = [item for item in items if rights_check(item)]
-              line = f"{name}: discovered={len(items)}, rights-approved={len(approved)}"
+              descriptive = [item for item in items if len(item.get("description", "").split()) > 25]
+              approved = [item for item in descriptive if rights_check(item)]
+              line = f"{name}: discovered={len(items)}, longform-description={len(descriptive)}, rights-approved={len(approved)}"
               print(line, flush=True)
               report.append(line)
 
