@@ -1,0 +1,56 @@
+name: Digital Orbit Official Video Source Preflight
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "longform_daily.py"
+      - ".github/workflows/official-video-source-preflight.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: digital-orbit-source-preflight
+  cancel-in-progress: false
+
+jobs:
+  check-official-video-sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install source-check dependencies
+        run: python -m pip install requests edge-tts
+      - name: Check DVIDS and NOAA published video catalogues (no downloads, no uploads)
+        env:
+          DVIDS_API_KEY: ${{ secrets.DVIDS_API_KEY }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          python - <<'PY'
+          import os
+          from longform_daily import get_dvids, get_noaa, rights_check
+
+          if not os.getenv("DVIDS_API_KEY", "").strip():
+              raise SystemExit("DVIDS_API_KEY is missing from repository secrets.")
+
+          report = []
+          for name, fetch in (("DVIDS", get_dvids), ("NOAA", get_noaa)):
+              items = fetch()
+              approved = [item for item in items if rights_check(item)]
+              line = f"{name}: discovered={len(items)}, rights-approved={len(approved)}"
+              print(line, flush=True)
+              report.append(line)
+
+          summary = "\n".join(["## Official video source preflight", "",
+                               *report, "",
+                               "This check only queries official catalogues and validates rights metadata. It does not download, render, record, or upload videos."])
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+              handle.write(summary + "\n")
+          PY
