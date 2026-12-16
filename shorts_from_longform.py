@@ -138,7 +138,7 @@ def main():
             try:
                 video=render(master,script,idx,slug)
                 result={"master":master.name,"title":title,"script":script,"video":video.name,
-                        "source_url":source_url,"seo_gate":"PENDING_UPLOAD_QC","originality_gate":"PASS","visual_segment_seek_seconds":seek,"created_utc":datetime.now(timezone.utc).isoformat()}
+                        "source_url":source_url,"seo_gate":"PENDING_UPLOAD_QC","originality_gate":"PASS","created_utc":datetime.now(timezone.utc).isoformat()}
                 # Upload routine rebuilds description/tags from the title and narration and enforces its own SEO gate.
                 if upload:
                     from youtube_upload import upload_video
