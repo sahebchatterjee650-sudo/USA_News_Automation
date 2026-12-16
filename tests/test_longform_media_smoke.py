@@ -53,7 +53,7 @@ Dialogue: 0,0:00:00.00,0:00:07.00,Default,,0,0,0,,{\\an5\\pos(540,1510)}DIGITAL 
                 "The source record identifies the spacecraft, the instrument, and the mission "
                 "context without making claims beyond the available evidence."
             )
-        narration = "\\n\\n".join(paragraphs)
+        narration = "\n\n".join(paragraphs)
         ok, reason = originality_gate("NASA spacecraft mission", narration, source)
         self.assertTrue(ok, reason)
         weak_ok, weak_reason = originality_gate(
