@@ -557,32 +557,36 @@ def duration(path):
     return float(p.stdout.strip()) if p.returncode==0 and p.stdout.strip() else 0
 def voice(text,path): asyncio.run(edge_tts.Communicate(text,"en-US-AndrewNeural").save(str(path)))
 
-def originality_gate(title,narration):
-    """Reject thin, repetitive, or near-duplicate narration before rendering."""
-    words=re.findall(r"[a-z0-9']+",(narration or "").lower())
-    if len(words)<450:
-        return False,"narration is too short"
-    if len(set(words))/max(1,len(words))<0.36:
-        return False,"low vocabulary diversity"
+def originality_gate(title,narration,source_text=""):
+    """Reject thin, repetitive, weakly grounded, or near-duplicate narration before rendering."""
+    words=re.findall(r"[a-z0-9]+",(narration or "").lower())
+    if len(words)<450: return False,"narration is too short"
+    if len(set(words))/max(1,len(words))<0.36: return False,"low vocabulary diversity"
     sentences=[re.sub(r"[^a-z0-9 ]","",x.lower()).strip()
-               for x in re.split(r"(?<=[.!?])\s+",narration) if len(x.split())>=5]
+               for x in re.split(r"(?<=[.!?])\\s+",narration) if len(x.split())>=5]
     if len(sentences)<8 or len(set(sentences))/max(1,len(sentences))<0.92:
         return False,"repeated or insufficiently developed sentences"
+    paragraphs=[p.strip() for p in re.split(r"\\n\\s*\\n",narration) if len(p.split())>=35]
+    if len(paragraphs)<5: return False,"documentary must contain at least five substantive paragraphs"
+    openings=[tuple(re.findall(r"[a-z0-9]+",p.lower())[:6]) for p in paragraphs]
+    if len(set(openings))/max(1,len(openings))<0.9: return False,"paragraph openings are repetitive"
+    source_words=set(re.findall(r"[a-z0-9]{3,}",(source_text or "").lower()))
+    script_words=set(re.findall(r"[a-z0-9]{3,}",(narration or "").lower()))
+    if len(source_words)<20: return False,"insufficient source detail for an evidence-led documentary"
+    grounding=len(source_words & script_words)/max(1,len(script_words))
+    if grounding<0.12: return False,f"weak source grounding ({grounding:.0%} source-linked terms)"
     shingles={tuple(words[i:i+5]) for i in range(max(0,len(words)-4))}
     for path in OUT.glob("*.json"):
         try:
             prior=json.loads(path.read_text(encoding="utf-8"))
-            prior_text=prior.get("narration","")
-            prior_words=re.findall(r"[a-z0-9']+",prior_text.lower())
-            if len(prior_words)<250:
-                continue
+            prior_words=re.findall(r"[a-z0-9]+",prior.get("narration","").lower())
+            if len(prior_words)<250: continue
             prior_shingles={tuple(prior_words[i:i+5]) for i in range(max(0,len(prior_words)-4))}
             similarity=len(shingles & prior_shingles)/max(1,len(shingles | prior_shingles))
-            if similarity>=0.52:
-                return False,f"near-duplicate narration detected against {path.name} ({similarity:.2f})"
-        except Exception:
-            continue
-    return True,"originality checks passed"
+            if similarity>=0.52: return False,f"near-duplicate narration detected against {path.name} ({similarity:.2f})"
+        except Exception: continue
+    return True,f"originality checks passed; source grounding {grounding:.0%}; {len(paragraphs)} substantive paragraphs"
+
 
 def render(source,item,clips,narration):
     """Render a narrated long-form video with burned-in captions; fail closed if voiceover fails."""
@@ -762,7 +766,8 @@ def create(source,items,offset):
     if not narration or len(narration.split()) < 450 or len(narration.split()) > 1000:
         log(source,"skipped: no sufficiently detailed source-grounded long-form narration")
         return None
-    original,original_reason=originality_gate(item["title"],narration)
+    source_material="\\n".join([item.get("title",""),item.get("description",""),supporting_material])
+    original,original_reason=originality_gate(item["title"],narration,source_material)
     if not original:
         log(source,"ORIGINALITY GATE FAILED:",original_reason)
         return None
