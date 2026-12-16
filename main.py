@@ -1501,12 +1501,51 @@ def create_story_illustration(headline, summary, index):
         draw.text((865, 277), "% OFF", font=get_font(42, True), fill="white", anchor="mm")
     elif any(k in text for k in ("court", "judge", "lawsuit", "legal", "supreme", "trial", "congress", "senate", "election", "president", "trump", "politic")):
         label = "POLITICS & PUBLIC AFFAIRS"
-        draw.rectangle((250, 360, 950, 625), fill=(25, 55, 85))
-        draw.polygon([(220, 360), (600, 205), (980, 360)], fill=(210, 220, 230))
-        for x in (330, 475, 620, 765):
-            draw.rectangle((x, 365, x+65, 625), fill=(185, 205, 220))
-        draw.rectangle((220, 625, 980, 665), fill=(220, 225, 230))
-        draw.rectangle((180, 665, 1020, 700), fill=(120, 155, 180))
+        # Vary the editorial illustration by the actual civic subject instead of
+        # repeating the same Capitol silhouette for every politics/legal story.
+        if any(k in text for k in ("court", "judge", "lawsuit", "legal", "supreme", "trial")):
+            label = "LAW & THE COURTS"
+            draw.rounded_rectangle((260, 390, 940, 650), radius=28, fill=(36, 58, 83), outline=(190, 205, 220), width=8)
+            draw.polygon([(600, 205), (520, 350), (680, 350)], fill=(220, 220, 205))
+            draw.rectangle((580, 350, 620, 570), fill=(210, 190, 150))
+            draw.line((390, 360, 810, 360), fill=(220, 220, 205), width=14)
+            draw.line((450, 360, 390, 475), fill=(220, 220, 205), width=8)
+            draw.line((750, 360, 810, 475), fill=(220, 220, 205), width=8)
+            draw.arc((325, 420, 455, 520), 0, 180, fill=(235, 200, 125), width=12)
+            draw.arc((745, 420, 875, 520), 0, 180, fill=(235, 200, 125), width=12)
+        elif any(k in text for k in ("election", "ballot", "voting", "vote", "midterm")):
+            label = "ELECTIONS & VOTING"
+            draw.rounded_rectangle((365, 260, 835, 650), radius=30, fill=(225, 232, 238), outline=(70, 190, 225), width=10)
+            draw.rectangle((430, 340, 770, 435), fill=(25, 55, 90))
+            draw.text((600, 388), "VOTE", font=get_font(62, True), fill="white", anchor="mm")
+            draw.polygon([(465, 465), (555, 555), (745, 450), (755, 490), (555, 605), (435, 490)], fill=(45, 165, 125))
+            draw.rectangle((470, 610, 730, 665), fill=(180, 195, 210))
+        elif any(k in text for k in ("congress", "senate", "lawmakers", "hearing", "committee")):
+            label = "CONGRESS & POLICY"
+            draw.rectangle((190, 440, 1010, 650), fill=(25, 55, 85), outline=(185, 205, 220), width=8)
+            draw.polygon([(150, 440), (600, 255), (1050, 440)], fill=(205, 215, 225))
+            for x in (300, 470, 640, 810):
+                draw.ellipse((x, 355, x+70, 425), fill=(225, 190, 150))
+                draw.rectangle((x-12, 425, x+82, 570), fill=(65, 110, 145))
+            draw.rectangle((240, 575, 960, 625), fill=(175, 195, 210))
+        elif any(k in text for k in ("president", "trump", "white house", "executive", "administration")):
+            label = "WHITE HOUSE & EXECUTIVE"
+            draw.rectangle((270, 390, 930, 620), fill=(235, 235, 225), outline=(90, 125, 155), width=8)
+            draw.polygon([(230, 390), (600, 235), (970, 390)], fill=(205, 215, 225))
+            for x in (370, 500, 630, 760):
+                draw.rectangle((x, 410, x+48, 610), fill=(80, 115, 145))
+            draw.rectangle((520, 500, 680, 650), fill=(35, 65, 95))
+            draw.ellipse((580, 440, 620, 480), fill=(220, 180, 145))
+            draw.line((600, 470, 600, 565), fill=(220, 220, 230), width=18)
+            draw.rectangle((320, 300, 355, 520), fill=(190, 35, 45))
+            draw.rectangle((845, 300, 880, 520), fill=(35, 85, 155))
+        else:
+            draw.rectangle((250, 360, 950, 625), fill=(25, 55, 85))
+            draw.polygon([(220, 360), (600, 205), (980, 360)], fill=(210, 220, 230))
+            for x in (330, 475, 620, 765):
+                draw.rectangle((x, 365, x+65, 625), fill=(185, 205, 220))
+            draw.rectangle((220, 625, 980, 665), fill=(220, 225, 230))
+            draw.rectangle((180, 665, 1020, 700), fill=(120, 155, 180))
     elif any(k in text for k in ("crash", "collision", "flight", "airport", "airline", "ship", "train", "transport", "road")):
         label = "TRANSPORT & INFRASTRUCTURE"
         draw.rectangle((0, 575, 1200, 800), fill=(24, 42, 63))
