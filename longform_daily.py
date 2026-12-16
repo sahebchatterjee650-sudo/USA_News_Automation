@@ -105,7 +105,16 @@ def get_dvids():
                     item["description"]=clean(details.get("description") or details.get("short_description") or item["description"])[:4000]
                     item["url"]=details.get("url") or item["url"]
                     item["date"]=details.get("date_published") or item["date"]
-                    item["credit"]=clean(details.get("credit") or item["credit"])
+                    raw_credit=details.get("credit") or item["credit"]
+                    if isinstance(raw_credit,list):
+                        credit_names=[]
+                        for credit_item in raw_credit:
+                            if isinstance(credit_item,dict):
+                                person=clean(" ".join(x for x in (credit_item.get("rank"),credit_item.get("name")) if x))
+                                if person: credit_names.append(person)
+                        item["credit"]="; ".join(credit_names) or clean(details.get("unit_name") or item["credit"])
+                    else:
+                        item["credit"]=clean(raw_credit or details.get("unit_name"))
                     rights_parts=[clean(details.get(k)) for k in ("copyright","rights","usage","usage_terms","license")]
                     item["rights_note"]=" | ".join(v for v in rights_parts if v)
                     # DVIDS states API media is free for commercial use and its
@@ -783,7 +792,7 @@ def main():
     # must never block eligible NASA/DVIDS/CDC/LOC/archive long-form production.
     # Interview-style titles/descriptions are ranked first inside each source.
     source_sets=[
-        ("DVIDS",get_dvids()),("NASA",get_nasa()),("NOAA",get_noaa()),("NPS",get_nps()),
+        ("DVIDS",get_dvids()),("NOAA",get_noaa()),("NASA",get_nasa()),("NPS",get_nps()),
         ("CDC",get_cdc()),("LOC",get_loc()),
         ("Internet Archive",get_internet_archive())
     ]
