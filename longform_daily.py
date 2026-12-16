@@ -61,7 +61,7 @@ def gemini(prompt):
     return ""
 def get_nasa():
     out=[]; seen=set()
-    for q in ["NASA Artemis mission rocket spacecraft","NASA space telescope discovery","NASA International Space Station science"]:
+    for q in ["NASA Artemis mission rocket spacecraft","NASA space telescope discovery","NASA International Space Station science","NASA administrator interview press conference","NASA astronaut interview media briefing","NASA scientist interview mission update"]:
         try:
             j=requests.get(NASA+"/search",params={"q":q,"media_type":"video","page_size":20},timeout=25).json()
             for it in j.get("collection",{}).get("items",[]):
@@ -74,7 +74,7 @@ def get_dvids():
     key=os.getenv("DVIDS_API_KEY","").strip()
     if not key: log("DVIDS_API_KEY missing"); return []
     out=[]; seen=set()
-    for q in ["US Space Force satellite space technology","US military aircraft training operations"]:
+    for q in ["US Space Force satellite space technology","US military aircraft training operations","US military official interview press conference","US Department of Defense media briefing interview","US service member expert interview public affairs"]:
         try:
             j=requests.get(DVIDS+"/search",params={"api_key":key,"q":q,"type":"video","max_results":30,"sort":"publishdate","sortdir":"desc","short_description_length":300},timeout=25).json()
             for x in j.get("results",[]):
