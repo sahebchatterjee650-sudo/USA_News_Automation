@@ -563,10 +563,10 @@ def originality_gate(title,narration,source_text=""):
     if len(words)<450: return False,"narration is too short"
     if len(set(words))/max(1,len(words))<0.36: return False,"low vocabulary diversity"
     sentences=[re.sub(r"[^a-z0-9 ]","",x.lower()).strip()
-               for x in re.split(r"(?<=[.!?])\\s+",narration) if len(x.split())>=5]
+               for x in re.split(r"(?<=[.!?])\s+",narration) if len(x.split())>=5]
     if len(sentences)<8 or len(set(sentences))/max(1,len(sentences))<0.92:
         return False,"repeated or insufficiently developed sentences"
-    paragraphs=[p.strip() for p in re.split(r"\\n\\s*\\n",narration) if len(p.split())>=35]
+    paragraphs=[p.strip() for p in re.split(r"\n\s*\n",narration) if len(p.split())>=35]
     if len(paragraphs)<5: return False,"documentary must contain at least five substantive paragraphs"
     openings=[tuple(re.findall(r"[a-z0-9]+",p.lower())[:6]) for p in paragraphs]
     if len(set(openings))/max(1,len(openings))<0.9: return False,"paragraph openings are repetitive"
