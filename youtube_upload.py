@@ -521,7 +521,7 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
         "recovered_after_ambiguous_insert": upload_state == "recovered",
     }
     print("YOUTUBE SCHEDULED:", json.dumps(result))
-    return result    raise RuntimeError(f"YouTube upload failed after 3 attempts: {last_error}")
+    return result
 
 def upload_long_video(video_path, headline, description, source_url="", category_id="25", publish_offset_minutes=0, thumbnail_path=None, seo_tags=None, contains_synthetic_media=False):
     """Upload a long-form video privately; disclose realistic synthetic/altered media when actually present."""
@@ -606,4 +606,4 @@ def upload_long_video(video_path, headline, description, source_url="", category
         "recovered_after_ambiguous_insert": upload_state == "recovered",
     }
     print("YOUTUBE LONG-FORM SCHEDULED:", json.dumps(result))
-    return result    raise RuntimeError(f"Long-form YouTube upload failed: {last_error}")
+    return result
