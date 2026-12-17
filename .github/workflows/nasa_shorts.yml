@@ -15,12 +15,8 @@ on:
         type: choice
         options: ["1", "2", "3"]
   schedule:
-    # Paired UTC triggers cover both EST and EDT. The Python scheduler
-    # proceeds only when a trigger is within the target US Eastern window.
-    - cron: "10 14 * * *"
-    - cron: "10 15 * * *"
-    - cron: "10 19 * * *"
-    - cron: "10 20 * * *"
+    # One recent-media-only NASA Short per day at the 8 PM US Eastern slot.
+    # Paired UTC triggers cover EST and EDT; Python checks the target window.
     - cron: "10 0 * * *"
     - cron: "10 1 * * *"
 
