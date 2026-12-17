@@ -3758,7 +3758,8 @@ PUBLISHER MATERIAL:
                         source_url=weather["source"],
                         script_text=weather_script,
                         index=video_count,
-                        contains_synthetic_media=False
+                        contains_synthetic_media=False,
+                        thumbnail_path=weather_thumbnail
                     )
                     print("WEATHER SHORT UPLOAD SUCCESS:", weather_upload)
                     video_count += 1
