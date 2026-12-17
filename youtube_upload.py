@@ -57,6 +57,10 @@ def normalize_title(value):
 
 def get_recent_video_titles(max_pages=10):
     """Read recent channel uploads so a later scheduled run skips previously posted stories."""
+    thumb = Path(thumbnail_path) if thumbnail_path else None
+    if thumb is None or not thumb.exists() or thumb.stat().st_size < 10000:
+        raise RuntimeError(f"Mandatory unique Shorts cover is missing or too small: {thumbnail_path}")
+
     youtube = get_youtube_service()
     channel_response = youtube.channels().list(
         part="contentDetails",
@@ -192,7 +196,7 @@ def first_future_publish_time():
     return selected
 
 
-def upload_video(video_path, headline, source_url="", index=0, contains_synthetic_media=False, publish_immediately=False, script_text=""):
+def upload_video(video_path, headline, source_url="", index=0, contains_synthetic_media=False, publish_immediately=False, script_text="", thumbnail_path=None):
     global _first_publish_time
     path = Path(video_path)
     if not path.exists() or path.stat().st_size < 100_000:
@@ -385,10 +389,20 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
             while response is None:
                 _, response = request.next_chunk()
             video_id = response["id"]
+            try:
+                thumbnail_media = MediaFileUpload(str(thumb), mimetype="image/jpeg", resumable=True)
+                youtube.thumbnails().set(videoId=video_id, media_body=thumbnail_media).execute()
+                thumbnail_result = "uploaded"
+            except Exception as thumb_error:
+                try:
+                    youtube.videos().update(part="status", body={"id": video_id, "status": {"privacyStatus": "private"}}).execute()
+                finally:
+                    raise RuntimeError(f"Short {video_id} kept private because its unique thumbnail upload failed: {str(thumb_error)[:350]}") from thumb_error
             result = {
                 "video_id": video_id,
                 "url": f"https://www.youtube.com/shorts/{video_id}",
-                "publish_at_utc": publish_at.astimezone(UTC).isoformat()
+                "publish_at_utc": publish_at.astimezone(UTC).isoformat(),
+                "thumbnail": thumbnail_result
             }
             print("YOUTUBE SCHEDULED:", json.dumps(result))
             return result
