@@ -2343,6 +2343,51 @@ def _save_stock_photo(image_url, path, headers, min_width=500, min_height=300):
     return path
 
 
+def select_mixkit_footage(headline, summary="", index=0):
+    """Select a manually curated Mixkit Free License clip; never scrape Mixkit."""
+    library = Path("mixkit_footage")
+    if not library.is_dir():
+        return None
+    stop = {"the", "and", "for", "with", "from", "that", "this", "news",
+            "video", "breaking", "latest", "today", "after", "before"}
+    story_terms = {
+        w.lower() for w in re.findall(r"[A-Za-z0-9]{3,}", f"{headline or ''} {summary or ''}")
+        if w.lower() not in stop
+    }
+    candidates = []
+    for clip in sorted(library.glob("*.mp4")):
+        sidecar = clip.with_suffix(".json")
+        if not sidecar.is_file():
+            continue
+        try:
+            meta = json.loads(sidecar.read_text(encoding="utf-8"))
+            if str(meta.get("license", "")).strip().lower() != "mixkit stock video free license":
+                continue
+            if not str(meta.get("source_url", "")).startswith("https://mixkit.co/"):
+                continue
+            raw_tags = meta.get("tags", [])
+            if not isinstance(raw_tags, list):
+                continue
+            tags = {w.lower() for w in re.findall(
+                r"[A-Za-z0-9]{3,}", clip.stem + " " + " ".join(map(str, raw_tags))
+            ) if w.lower() not in stop}
+            overlap = len(story_terms & tags)
+            if overlap:
+                candidates.append((overlap, clip, meta))
+        except Exception as error:
+            print("Mixkit metadata rejected:", clip.name, type(error).__name__)
+    if not candidates:
+        print("Mixkit local library: no licensed topic-matched clip available.")
+        return None
+    candidates.sort(key=lambda item: (-item[0], item[1].name))
+    _, clip, meta = candidates[0]
+    IMAGE_ATTRIBUTIONS.append(
+        f"Mixkit stock video | {clip.name} | {meta.get('source_url')} | Mixkit Stock Video Free License"
+    )
+    print("MIXKIT LOCAL FOOTAGE SELECTED:", clip.name)
+    return clip
+
+
 def download_pexels_visual(headline, segment, index, visual_no):
     """Optional Pexels image search. Requires a user-configured free API key."""
     key = os.getenv("PEXELS_API_KEY", "").strip()
@@ -2938,6 +2983,7 @@ def make_video(headline, script, index, news_image=None, summary=""):
     ass = filter_path(ass_path)
     dvids_clip = DVIDS_VIDEO_CLIPS.get(index)
     pexels_clip = None
+    mixkit_clip = select_mixkit_footage(headline, summary, index)
     try:
         from news_quality_gate import classify_category
         if classify_category(headline) == "SPORTS" and not (dvids_clip and Path(dvids_clip).exists()):
@@ -2970,6 +3016,17 @@ def make_video(headline, script, index, news_image=None, summary=""):
             f"fade=t=out:st={max(0, duration - 0.45):.3f}:d=0.45"
         )
         print("VIDEO VISUAL SOURCE: Pexels licensed moving sports B-roll (not match footage).")
+    elif mixkit_clip and Path(mixkit_clip).exists():
+        video_filter = (
+            "scale=1080:1920:force_original_aspect_ratio=increase,"
+            "crop=1080:1920,setsar=1,fps=25,"
+            "eq=contrast=1.045:saturation=1.08:brightness=-0.008,"
+            "unsharp=5:5:0.35:3:3:0.15,vignette=PI/5,"
+            f"ass=filename='{ass}':fontsdir='/usr/share/fonts/truetype/dejavu',"
+            "fade=t=in:st=0:d=0.35,"
+            f"fade=t=out:st={max(0, duration - 0.45):.3f}:d=0.45"
+        )
+        print("VIDEO VISUAL SOURCE: manually curated Mixkit Free License footage.")
     else:
         video_filter = (
             "scale=1080:1920:force_original_aspect_ratio=increase,"
@@ -3028,6 +3085,9 @@ def make_video(headline, script, index, news_image=None, summary=""):
                              "-i", str(audio_path)]
         elif pexels_clip and Path(pexels_clip).exists():
             ffmpeg_inputs = ["ffmpeg", "-y", "-stream_loop", "-1", "-i", str(pexels_clip),
+                             "-i", str(audio_path)]
+        elif mixkit_clip and Path(mixkit_clip).exists():
+            ffmpeg_inputs = ["ffmpeg", "-y", "-stream_loop", "-1", "-i", str(mixkit_clip),
                              "-i", str(audio_path)]
         else:
             ffmpeg_inputs = ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_path),
