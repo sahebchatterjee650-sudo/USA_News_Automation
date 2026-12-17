@@ -47,13 +47,23 @@ Dialogue: 0,0:00:00.00,0:00:07.00,Default,,0,0,0,,{\\an5\\pos(540,1510)}DIGITAL 
         for i in range(6):
             paragraphs.append(
                 f"NASA spacecraft mission {i} explains the telescope instrument observations "
-                "and research findings. The mission team reported science data from the orbit "
-                "and described how the instrument collected measurements during operations. "
-                "Engineers reviewed the observations and explained the limits of the findings. "
-                "The source record identifies the spacecraft, the instrument, and the mission "
-                "context without making claims beyond the available evidence."
+                "and research findings recorded during this stage of the mission. "
+                "The mission team reported science data from the orbit and described how "
+                "the instrument collected measurements during routine operations. "
+                "Engineers reviewed the observations and explained the technical limits "
+                "of the findings available in the published source record. "
+                "The source record identifies the spacecraft, the instrument, and the "
+                "mission context without making claims beyond the available evidence. "
+                f"During phase {i}, researchers compared instrument readings with earlier "
+                "observations and documented the conditions of each measurement. "
+                "The team outlined the data review process and the uncertainties that "
+                "remain in the public record for this particular observation. "
+                f"The report for stage {i} describes which procedures were completed "
+                "and which measurements still require careful scientific interpretation. "
+                "These details help readers understand what the equipment measured while "
+                "keeping conclusions within the limits of the published evidence."
             )
-        narration = "\n\n".join(paragraphs)
+        narration = "\\n\\n".join(paragraphs)
         ok, reason = originality_gate("NASA spacecraft mission", narration, source)
         self.assertTrue(ok, reason)
         weak_ok, weak_reason = originality_gate(
