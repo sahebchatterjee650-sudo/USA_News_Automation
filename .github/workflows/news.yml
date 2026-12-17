@@ -2,9 +2,10 @@
 name: USA News Automation
 
 on:
-  # Global coverage: one verified batch every hour, 24/7 (UTC).
+  # Three curated US-audience news slots per day (UTC).
+  # The separate breaking-news workflow scans more often for genuinely urgent stories.
   schedule:
-    - cron: "7 * * * *"
+    - cron: "7 13,18,23 * * *"
   workflow_dispatch:
     inputs:
       trigger_source:
@@ -45,7 +46,7 @@ jobs:
           UTC_HOUR=$(date -u +%H)
           echo "RUN_BATCH=true" >> "$GITHUB_ENV"
           echo "BATCH_NUMBER=$UTC_HOUR" >> "$GITHUB_ENV"
-          echo "MAX_STORIES=3" >> "$GITHUB_ENV"
+          echo "MAX_STORIES=1" >> "$GITHUB_ENV"
           echo "MAX_ATTEMPTS=30" >> "$GITHUB_ENV"
           echo "BREAKING_NEWS_MODE=true" >> "$GITHUB_ENV"
           echo "PYTHONUNBUFFERED=1" >> "$GITHUB_ENV"
