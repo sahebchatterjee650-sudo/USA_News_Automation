@@ -63,7 +63,7 @@ Dialogue: 0,0:00:00.00,0:00:07.00,Default,,0,0,0,,{\\an5\\pos(540,1510)}DIGITAL 
         self.assertTrue(ok, reason)
         weak_ok, weak_reason = originality_gate(
             "NASA spacecraft mission", narration,
-            "unrelated cooking recipe ingredients kitchen baking pastry " * 20
+            "unrelated cooking recipe ingredients kitchen baking pastry oven flour sugar yeast butter cinnamon chocolate vanilla dough mixing whisk skillet roasting frying vegetables fruit soup bread cheese herbs spices dessert " * 8
         )
         self.assertFalse(weak_ok)
         self.assertIn("grounding", weak_reason)
