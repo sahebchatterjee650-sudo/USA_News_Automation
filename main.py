@@ -696,24 +696,22 @@ def score_viral_opportunity(entry):
         score += min(20, 8 + (len(matched_impact) - 1) * 4)
         reasons.append("public impact")
 
-    # Channel Studio review (Nov 21-Dec 4): best examples were a major
-    # geopolitical development and a high-stakes US political story. This is
-    # a cautious editorial test, not a claim that category alone causes views.
+    # Studio review (Nov 19-Dec 16): stronger Shorts included geopolitics,
+    # US political/legal decisions, public-safety and technology explainers.
+    # Space/archive-led Shorts were weak in this sample. These are modest
+    # editorial nudges for a 7-day test, not a virality prediction or hard quota.
     from news_quality_gate import classify_category
     category = classify_category(headline)
-    # Experimental 7-day editorial mix based on the supplied Studio review:
-    # 30% geopolitics, 25% US politics, 20% economy/jobs, 15% tech/AI,
-    # 10% major weather/public safety. These are ranking nudges, not hard quotas.
     experiment_bonus = {
         "WORLD NEWS": 8,
-        "US POLITICS": 7,
+        "US POLITICS": 8,
+        "LAW & COURTS": 7,
         "IMMIGRATION & POLICY": 6,
-        "BUSINESS & ECONOMY": 5,
-        "TECH & AI": 4,
-        "PUBLIC SAFETY": 2,
+        "PUBLIC SAFETY": 5,
+        "TECH & AI": 5,
+        "BUSINESS & ECONOMY": 2,
         "TRAVEL & TRANSPORT": 1,
-        "WEATHER & CLIMATE": -5,
-        "HUMAN INTEREST": -2,
+        "SCIENCE & SPACE": -4,
     }.get(category, 0)
     if experiment_bonus:
         score += experiment_bonus
@@ -3438,14 +3436,14 @@ Treat them as optional framing ideas only. Verify every phrase against the publi
 discard any angle that is not explicitly supported, and write a fresh 5-9 word opening.
 Write an ORIGINAL spoken script for a 30-45 second YouTube Short (55-80 words).
 Channel editorial mix experiment (7 days; ranking preference, never a hard quota):
-- 30% geopolitics/international conflict
-- 25% US politics/government
-- 20% US economy/jobs
-- 15% AI/technology
-- 10% major weather/public safety
-Only use a category when a genuinely important, recent and source-supported story exists.
-Do not manufacture stories to fill a percentage. Routine weather briefings are low priority;
-major warnings with direct public impact remain eligible.
+- 35% US politics, law and court decisions with clear public consequences
+- 30% geopolitics/foreign affairs when the US connection is explicitly supported
+- 20% technology, cyber incidents and public-safety developments with confirmed impact
+- 10% economy/jobs only when the reporting period, release date and US impact are clear
+- 5% science/space, prioritizing genuinely new official developments over evergreen archives
+These proportions are directional experiments, not quotas. Use only genuinely important,
+recent and source-supported stories. Do not manufacture stories to fill a percentage.
+A major breaking science, space or weather development can still outrank routine politics.
 Use ONLY facts explicitly supported by the source material below. Do not add outside
 facts, predictions, invented consequences, quotes, motives, or numbers.
 
@@ -3479,6 +3477,11 @@ without changing the facts. Avoid "breaking news" filler, "you won't believe", "
 you think", greetings, channel plugs, and unsupported claims. Return narration only.
 If the source does not support a useful original explainer, return exactly SKIP_STORY.
 
+- Clearly distinguish the article's publication date from the date the reported event happened.
+  If the event occurred earlier, state the actual event date when the source provides it;
+  never frame an old event as breaking or newly happened merely because an article was updated.
+- Label historical/archive footage as archival in narration or on-screen text when relevant.
+  Do not use generic archival footage as proof of a current event.
 - Never imply that a labor-market statistic is an individual job vacancy or a guaranteed hiring opportunity.
 - For job listings, verify the employer, role, location, application deadline, and official application URL from the original employer or government careers page.
 - Distinguish official federal/state/local job announcements, private-employer hiring, layoffs, unemployment claims, payroll employment, unemployment rate, wages, and job openings.
@@ -3501,6 +3504,13 @@ PUBLISHER MATERIAL:
             print("ORIGINALITY / VIEWER-VALUE GATE FAILED:", headline, "|", originality_reason)
             continue
         print("ORIGINAL EXPLAINER GATE PASSED:", headline, "|", originality_reason)
+
+        from news_quality_gate import validate_opening_hook
+        hook_ok, hook_reason = validate_opening_hook(script, headline, summary)
+        if not hook_ok:
+            print("OPENING HOOK QUALITY GATE FAILED:", headline, "|", hook_reason)
+            continue
+        print("OPENING HOOK QUALITY GATE PASSED:", headline, "|", hook_reason)
 
         # Clean generic batch labels/dates from the YouTube title without adding claims.
         video_title = optimize_shorts_title(headline, category)
