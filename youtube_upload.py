@@ -57,10 +57,6 @@ def normalize_title(value):
 
 def get_recent_video_titles(max_pages=10):
     """Read recent channel uploads so a later scheduled run skips previously posted stories."""
-    thumb = Path(thumbnail_path) if thumbnail_path else None
-    if thumb is None or not thumb.exists() or thumb.stat().st_size < 10000:
-        raise RuntimeError(f"Mandatory unique Shorts cover is missing or too small: {thumbnail_path}")
-
     youtube = get_youtube_service()
     channel_response = youtube.channels().list(
         part="contentDetails",
