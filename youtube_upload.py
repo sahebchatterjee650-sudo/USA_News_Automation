@@ -518,6 +518,7 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
         "url": f"https://www.youtube.com/shorts/{video_id}",
         "publish_at_utc": publish_at.astimezone(UTC).isoformat(),
         "thumbnail": thumbnail_result,
+        "already_exists": False,
         "recovered_after_ambiguous_insert": upload_state == "recovered",
     }
     print("YOUTUBE SCHEDULED:", json.dumps(result))
@@ -603,6 +604,7 @@ def upload_long_video(video_path, headline, description, source_url="", category
         "url": f"https://www.youtube.com/watch?v={video_id}",
         "publish_at_utc": publish_at.astimezone(UTC).isoformat(),
         "thumbnail": thumbnail_result,
+        "already_exists": False,
         "recovered_after_ambiguous_insert": upload_state == "recovered",
     }
     print("YOUTUBE LONG-FORM SCHEDULED:", json.dumps(result))
