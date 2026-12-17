@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "main.py"
+      - "youtube_upload.py"
       - "growth_automation.py"
       - "growth_quality.py"
       - "news_quality_gate.py"
@@ -19,6 +20,7 @@ on:
       - main
     paths:
       - "main.py"
+      - "youtube_upload.py"
       - "growth_automation.py"
       - "growth_quality.py"
       - "news_quality_gate.py"
