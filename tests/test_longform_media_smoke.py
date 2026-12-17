@@ -46,24 +46,26 @@ Dialogue: 0,0:00:00.00,0:00:07.00,Default,,0,0,0,,{\\an5\\pos(540,1510)}DIGITAL 
         paragraphs = []
         for i in range(6):
             paragraphs.append(
-                f"NASA spacecraft mission {i} explains the telescope instrument observations "
-                "and research findings recorded during this stage of the mission. "
-                "The mission team reported science data from the orbit and described how "
-                "the instrument collected measurements during routine operations. "
-                "Engineers reviewed the observations and explained the technical limits "
-                "of the findings available in the published source record. "
-                "The source record identifies the spacecraft, the instrument, and the "
-                "mission context without making claims beyond the available evidence. "
+                f"NASA spacecraft mission phase {i} explains telescope instrument observations "
+                "and research findings from the latest orbit review. "
+                f"The mission team reported science data for phase {i} and described how "
+                "engineers collected measurements during routine operations. "
+                f"Engineers reviewing phase {i} explained the technical limits of findings "
+                "available in the published source record. "
+                f"The source record for phase {i} identifies the spacecraft, instrument, "
+                "and mission context without adding unsupported claims. "
                 f"During phase {i}, researchers compared instrument readings with earlier "
                 "observations and documented the conditions of each measurement. "
-                "The team outlined the data review process and the uncertainties that "
-                "remain in the public record for this particular observation. "
-                f"The report for stage {i} describes which procedures were completed "
-                "and which measurements still require careful scientific interpretation. "
-                "These details help readers understand what the equipment measured while "
-                "keeping conclusions within the limits of the published evidence."
+                f"The phase {i} briefing outlined the data review process and uncertainties "
+                "that remain in the public record for this observation. "
+                f"The report for stage {i} describes which procedures were completed and "
+                "which measurements still require scientific interpretation. "
+                f"NASA's mission team for stage {i} described how the equipment recorded "
+                "results and how those results were checked. "
+                f"These phase {i} details help readers understand what the equipment measured "
+                "while keeping conclusions within published evidence."
             )
-        narration = "\\n\\n".join(paragraphs)
+        narration = "\n\n".join(paragraphs)
         ok, reason = originality_gate("NASA spacecraft mission", narration, source)
         self.assertTrue(ok, reason)
         weak_ok, weak_reason = originality_gate(
