@@ -241,4 +241,7 @@ def visual_scene_label(scene_no):
         3: "WHO IS AFFECTED",
         4: "WHAT HAPPENS NEXT",
         5: "THE LATEST UPDATE",
+        6: "THE EVIDENCE",
+        7: "OFFICIAL RESPONSE",
+        8: "WHAT COMES NEXT",
     }.get(int(scene_no), "THE STORY")
