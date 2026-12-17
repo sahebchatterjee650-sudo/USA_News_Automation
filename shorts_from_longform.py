@@ -71,7 +71,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """+ "\n".join(lines)+"\n"
     path.write_text(content,encoding="utf-8-sig")
 
-def render(master,script,index,slug):
+def render(master,script,index,slug,title):
     audio=SHORTS/f"{slug}_{index}.mp3"; ass=SHORTS/f"{slug}_{index}.ass"; video=SHORTS/f"{slug}_{index}.mp4"
     asyncio.run(edge_tts.Communicate(script,"en-US-AndrewNeural",rate="-10%").save(str(audio)))
     if not audio.exists() or audio.stat().st_size<3000: raise RuntimeError("Shorts narration audio missing")
@@ -84,6 +84,30 @@ def render(master,script,index,slug):
     master_probe=subprocess.run(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(master)],capture_output=True,text=True,check=True,timeout=30)
     master_duration=float(master_probe.stdout.strip())
     seek=min(max(0.0,(int(index)-1)*max(duration,30.0)),max(0.0,master_duration-duration-1.0))
+    cover=SHORTS/f"{slug}_{index}_cover.jpg"
+    frame=SHORTS/f"{slug}_{index}_frame.jpg"
+    subprocess.run(["ffmpeg","-y","-ss",f"{seek:.2f}","-i",str(master),"-frames:v","1","-q:v","2",str(frame)],check=True,capture_output=True,timeout=120)
+    from PIL import Image,ImageDraw,ImageFont
+    image=Image.open(frame).convert("RGB").resize((1080,1920),Image.Resampling.LANCZOS)
+    draw=ImageDraw.Draw(image,"RGBA")
+    draw.rectangle((0,0,1080,1920),fill=(3,10,24,75))
+    draw.rounded_rectangle((54,250,1026,940),radius=42,fill=(3,12,28,210),outline=(255,255,255,110),width=4)
+    font_path="/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+    font=ImageFont.truetype(font_path,78)
+    words=title.split(); lines=[]; line=""
+    for word in words:
+        candidate=(line+" "+word).strip()
+        if draw.textbbox((0,0),candidate,font=font)[2] > 850 and line:
+            lines.append(line); line=word
+        else: line=candidate
+    if line: lines.append(line)
+    y=390
+    for line in lines[:5]:
+        draw.text((110,y),line,font=font,fill=(255,255,255,255),stroke_width=3,stroke_fill=(0,0,0,230))
+        y+=105
+    draw.text((110,850),"DIGITAL ORBIT",font=ImageFont.truetype(font_path,42),fill=(255,210,70,255))
+    image.save(cover,"JPEG",quality=94,optimize=True)
+    frame.unlink(missing_ok=True)
     ass_path=ass.resolve().as_posix().replace("\\","\\\\").replace(":","\\:").replace("'","\\'")
     vf=("scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,"
         "eq=contrast=1.04:saturation=1.08,unsharp=5:5:0.3:3:3:0.1,"
@@ -100,7 +124,7 @@ def render(master,script,index,slug):
         check=True,capture_output=True,timeout=900)
     check=subprocess.run(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(video)],capture_output=True,text=True,check=True,timeout=30)
     if float(check.stdout.strip())<25 or video.stat().st_size<100000: raise RuntimeError("Rendered Shorts failed media validation")
-    return video
+    return video,cover
 
 def main():
     upload=os.getenv("LONGFORM_SHORTS_UPLOAD_ENABLED","false").lower()=="true"
@@ -136,14 +160,14 @@ def main():
                 log("skip; Shorts originality gate failed",meta_path.name,variation,reason); continue
             idx+=1; slug=re.sub(r"[^a-z0-9]+","_",title.lower()).strip("_")[:42] or "story"
             try:
-                video=render(master,script,idx,slug)
-                result={"master":master.name,"title":title,"script":script,"video":video.name,
+                video,cover=render(master,script,idx,slug,title)
+                result={"master":master.name,"title":title,"script":script,"video":video.name,"thumbnail":cover.name,
                         "source_url":source_url,"seo_gate":"PENDING_UPLOAD_QC","originality_gate":"PASS","created_utc":datetime.now(timezone.utc).isoformat()}
                 # Upload routine rebuilds description/tags from the title and narration and enforces its own SEO gate.
                 if upload:
                     from youtube_upload import upload_video
                     result["upload"]=upload_video(video,title,source_url,index=idx-1,
-                        contains_synthetic_media=False,publish_immediately=False,script_text=script)
+                        contains_synthetic_media=False,publish_immediately=False,script_text=script,thumbnail_path=cover)
                     result["seo_gate"]="PASS"
                 (video.with_suffix(".json")).write_text(json.dumps(result,indent=2),encoding="utf-8")
                 created.append(result); log("created",video.name,"uploaded" if upload else "not uploaded")
