@@ -2858,8 +2858,13 @@ def get_story_visuals(headline, summary, script, index, fallback_image=None):
         )
     return unique
 
-def create_story_slideshow(headline, index, visuals, duration, script=""):
+def create_story_slideshow(headline, index, visuals, duration, script="", cover_path=None):
     slide_paths = []
+    if cover_path:
+        cover = Path(cover_path)
+        if not cover.exists() or cover.stat().st_size < 10000:
+            raise RuntimeError("Unique full-screen Shorts cover is missing or too small.")
+        slide_paths.append(cover)
     narration_beats = split_script_for_visuals(script, 8) if script else []
     for visual_no, image_path in enumerate(visuals, 1):
         slide_path = VIDEO_DIR / f"slide_{index:02}_{visual_no:02}.png"
@@ -2927,7 +2932,7 @@ def make_video(headline, script, index, news_image=None, summary=""):
         print("VIDEO SKIPPED: no acceptable visual scenes were available.")
         return False
     thumbnail_path = create_shorts_thumbnail(headline, index, visuals[0])
-    concat_path = create_story_slideshow(headline, index, visuals, duration, script=script)
+    concat_path = create_story_slideshow(headline, index, visuals, duration, script=script, cover_path=thumbnail_path)
     print("Story slideshow slides:", len(visuals), "Thumbnail:", thumbnail_path)
 
     ass = filter_path(ass_path)
@@ -3241,7 +3246,8 @@ def main():
                     script_text=weather_script,
                     index=0,
                     contains_synthetic_media=False,
-                    publish_immediately=True
+                    publish_immediately=True,
+                    thumbnail_path=thumbnail_asset
                 )
                 print("URGENT NWS WEATHER SHORT PUBLISHED:", result)
                 return
@@ -3584,7 +3590,8 @@ PUBLISHER MATERIAL:
                             contains_synthetic_media=any(
                                 VIDEO_DIR.glob(f"ai_visual_{next_index:02}_*.jpg")
                             ),
-                            publish_immediately=breaking_mode
+                            publish_immediately=breaking_mode,
+                            thumbnail_path=VIDEO_DIR / f"thumbnail_{next_index:02}.jpg"
                         )
                         print("YOUTUBE UPLOAD SUCCESS:", youtube_result)
                     except Exception as upload_error:
