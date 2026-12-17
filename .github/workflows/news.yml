@@ -48,7 +48,7 @@ jobs:
           echo "BATCH_NUMBER=$UTC_HOUR" >> "$GITHUB_ENV"
           echo "MAX_STORIES=1" >> "$GITHUB_ENV"
           echo "MAX_ATTEMPTS=30" >> "$GITHUB_ENV"
-          echo "BREAKING_NEWS_MODE=true" >> "$GITHUB_ENV"
+          echo "BREAKING_NEWS_MODE=false" >> "$GITHUB_ENV"
           echo "PYTHONUNBUFFERED=1" >> "$GITHUB_ENV"
           echo "DIGITAL ORBIT GLOBAL NEWSROOM — UTC hour $UTC_HOUR"
           echo "Target: up to 3 verified worldwide stories"
