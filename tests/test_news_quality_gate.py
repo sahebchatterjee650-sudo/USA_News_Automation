@@ -129,9 +129,20 @@ class NewsQualityGateTests(unittest.TestCase):
         ok, reason = validate_original_narration(script, source)
         self.assertTrue(ok, reason)
 
-    def test_visual_scene_cards_are_five_distinct_labels(self):
-        labels = [visual_scene_label(i) for i in range(1, 6)]
-        self.assertEqual(len(set(labels)), 5)
+    def test_visual_scene_cards_are_eight_distinct_labels(self):
+        labels = [visual_scene_label(i) for i in range(1, 9)]
+        self.assertEqual(len(set(labels)), 8)
+
+    def test_script_can_be_split_into_eight_visual_beats(self):
+        script = (
+            "Officials announced a plan. The Senate reviewed the measure. "
+            "The committee requested new details. Agencies prepared a response. "
+            "The report described the expected process. Residents received guidance. "
+            "The department confirmed another review. Officials will publish updates."
+        )
+        segments = split_visual_segments(script, 8)
+        self.assertEqual(len(segments), 8)
+        self.assertTrue(all(segments))
 
     def test_shorts_duration_enforces_30_to_60_second_specification(self):
         for duration in (30, 45, 60):
