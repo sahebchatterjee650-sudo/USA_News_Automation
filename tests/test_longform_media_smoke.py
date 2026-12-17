@@ -1,6 +1,9 @@
 """Offline smoke tests for Digital Orbit long-form/Shorts media rendering."""
-import json, subprocess, tempfile, unittest, shutil, re
+import json, subprocess, tempfile, unittest, shutil, re, sys
 from pathlib import Path
+
+# Running this file directly sets sys.path[0] to tests/, so add the repo root.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 class MediaSmokeTests(unittest.TestCase):
     def test_ffmpeg_vertical_short_render_and_probe(self):
