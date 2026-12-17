@@ -2050,7 +2050,7 @@ def create_background(headline, index, news_image=None, output_path=None,
 
         # Progress dots show where this visual sits in the narrated sequence.
         if scene_number and scene_count:
-            dot_count = min(int(scene_count), 6)
+            dot_count = min(int(scene_count), 8)
             dot_start = 1002 - (dot_count * 24)
             for dot_index in range(dot_count):
                 dot_x = dot_start + dot_index * 24
@@ -2320,8 +2320,8 @@ def filter_path(path):
 # STORY VISUALS AND SHORTS COVER
 # =========================================================
 
-def split_script_for_visuals(script, max_segments=5):
-    """Split narration into five balanced, source-ordered visual beats."""
+def split_script_for_visuals(script, max_segments=8):
+    """Split narration into up to eight balanced, source-ordered visual beats."""
     from news_quality_gate import split_visual_segments
     return split_visual_segments(script, max_segments)
 
@@ -2771,7 +2771,7 @@ def get_story_visuals(headline, summary, script, index, fallback_image=None):
         if Path(fallback_image).name.startswith("story_illustration_"):
             print("Using clearly designed editorial illustration as visual fallback.")
 
-    segments = split_script_for_visuals(script, 5)
+    segments = split_script_for_visuals(script, 8)
     for visual_no, segment in enumerate(segments, 1):
         image_path = None
         try:
@@ -2860,7 +2860,7 @@ def get_story_visuals(headline, summary, script, index, fallback_image=None):
 
 def create_story_slideshow(headline, index, visuals, duration, script=""):
     slide_paths = []
-    narration_beats = split_script_for_visuals(script, 5) if script else []
+    narration_beats = split_script_for_visuals(script, 8) if script else []
     for visual_no, image_path in enumerate(visuals, 1):
         slide_path = VIDEO_DIR / f"slide_{index:02}_{visual_no:02}.png"
         beat_index = min(visual_no - 1, max(0, len(narration_beats) - 1))
