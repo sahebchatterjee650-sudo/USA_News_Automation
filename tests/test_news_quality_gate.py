@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from news_quality_gate import classify_category, trend_relevance, is_near_duplicate, validate_rendered_assets, split_visual_segments, visual_scene_label, validate_shorts_duration
+from news_quality_gate import classify_category, trend_relevance, is_near_duplicate, validate_rendered_assets, split_visual_segments, visual_scene_label, validate_shorts_duration, validate_opening_hook
 
 
 class NewsQualityGateTests(unittest.TestCase):
@@ -14,6 +14,9 @@ class NewsQualityGateTests(unittest.TestCase):
 
     def test_ice_detention_is_immigration_policy(self):
         self.assertEqual(classify_category("Linares in ICE detention and facing deportation"), "IMMIGRATION & POLICY")
+
+    def test_nasa_mars_archive_is_classified_as_science_space(self):
+        self.assertEqual(classify_category("Perseverance rover explores an ancient Mars river"), "SCIENCE & SPACE")
 
     def test_coonhound_story_is_human_interest(self):
         self.assertEqual(classify_category("Rocker the coonhound nabs Best in Show"), "HUMAN INTEREST")
@@ -57,6 +60,42 @@ class NewsQualityGateTests(unittest.TestCase):
         self.assertIn("include ONE brief, natural", source)
         self.assertIn("After the core explanation (not in the opening hook)", source)
         self.assertIn("concrete 5-9 word hook", source)
+
+    def test_opening_hook_must_be_5_to_9_words_and_story_specific(self):
+        source = "Congress rejected the funding bill after a Senate vote on Tuesday."
+        ok, reason = validate_opening_hook(
+            "Congress rejected the funding bill Tuesday. Lawmakers now face another vote.",
+            "Congress rejects funding bill in Senate vote",
+            source,
+        )
+        self.assertTrue(ok, reason)
+
+    def test_opening_hook_rejects_generic_intro(self):
+        ok, reason = validate_opening_hook(
+            "Welcome back to Digital Orbit today. Congress voted on the bill.",
+            "Congress votes on funding bill",
+            "Congress voted on the funding bill.",
+        )
+        self.assertFalse(ok)
+        self.assertIn("generic intro", reason)
+
+    def test_opening_hook_rejects_unrelated_subject(self):
+        ok, reason = validate_opening_hook(
+            "A new development is changing the country. Congress voted today.",
+            "Congress votes on funding bill",
+            "Congress voted on the funding bill.",
+        )
+        self.assertFalse(ok)
+        self.assertIn("concrete subject", reason)
+
+    def test_opening_hook_rejects_wrong_word_count(self):
+        ok, reason = validate_opening_hook(
+            "Congress voted today. The funding bill now moves to the Senate.",
+            "Congress votes on funding bill",
+            "Congress voted on the funding bill.",
+        )
+        self.assertFalse(ok)
+        self.assertIn("5-9 words", reason)
 
     def test_original_narration_rejects_verbatim_source_copy(self):
         from news_quality_gate import validate_original_narration
