@@ -69,6 +69,76 @@ def _age_hours(published_at, upload_date=""):
     return None
 
 
+def _discover_youtube_data_api_results():
+    """Search recent US YouTube videos through the official Data API.
+
+    Uses the existing read-only YouTube OAuth token; no extra API key is
+    required. Keep this to a few queries per run because search.list has a
+    separate daily request quota.
+    """
+    if os.getenv("YOUTUBE_DATA_API_SEARCH", "true").strip().lower() not in ("1", "true", "yes"):
+        print("[TREND SCANNER] Official YouTube Search API disabled by configuration.")
+        return []
+    queries = [
+        "US breaking news",
+        "US politics government news",
+        "US economy jobs business",
+        "US technology AI news",
+        "US weather emergency",
+    ]
+    try:
+        from youtube_upload import get_youtube_service
+        youtube = get_youtube_service()
+    except Exception as exc:
+        print("[TREND SCANNER] Official YouTube Search API unavailable: OAuth service:", type(exc).__name__, str(exc)[:180])
+        return []
+    collected = {}
+    published_after = (datetime.now(timezone.utc) - __import__("datetime").timedelta(hours=48)).isoformat().replace("+00:00", "Z")
+    for query in queries:
+        try:
+            response = youtube.search().list(
+                part="snippet",
+                q=query,
+                type="video",
+                regionCode="US",
+                relevanceLanguage="en",
+                order="date",
+                publishedAfter=published_after,
+                maxResults=10,
+                safeSearch="moderate",
+            ).execute()
+            for item in response.get("items", []):
+                video_id = str((item.get("id") or {}).get("videoId") or "").strip()
+                snippet = item.get("snippet") or {}
+                title = re.sub(r"\\s+", " ", str(snippet.get("title") or "")).strip()
+                if not video_id or not title:
+                    continue
+                row = collected.setdefault(video_id, {
+                    "id": video_id,
+                    "title": title,
+                    "channel": snippet.get("channelTitle") or "",
+                    "channel_id": snippet.get("channelId") or "",
+                    "published_at": snippet.get("publishedAt") or "",
+                    "views": 0,
+                    "duration_seconds": 0,
+                    "url": "https://www.youtube.com/watch?v=" + video_id,
+                    "regions": [],
+                    "queries": [],
+                    "discovery_source": [],
+                })
+                if "USA" not in row["regions"]:
+                    row["regions"].append("USA")
+                if query not in row["queries"]:
+                    row["queries"].append(query)
+                if "YouTube Data API search.list" not in row["discovery_source"]:
+                    row["discovery_source"].append("YouTube Data API search.list")
+            print("[TREND SCANNER] Official YouTube Search API:", query, "| results:", len(response.get("items", [])))
+        except Exception as exc:
+            print("[TREND SCANNER] Official YouTube Search API query failed:", query, type(exc).__name__, str(exc)[:180])
+    print("[TREND SCANNER] Official YouTube Search API unique videos:", len(collected))
+    return list(collected.values())
+
+
 def _discover_search_results():
     try:
         import yt_dlp
@@ -266,7 +336,28 @@ def _build_insights(videos):
 def scan_trending_videos(output_dir="output_videos"):
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
-    videos = _discover_search_results()
+    # Official YouTube Search API supplies US-region, English, recent-video discovery.
+    # Existing public yt-dlp discovery remains a fallback/additional sample.
+    api_videos = _discover_youtube_data_api_results()
+    public_videos = _discover_search_results()
+    merged = {}
+    for video in api_videos + public_videos:
+        video_id = str(video.get("id") or "").strip()
+        if not video_id:
+            continue
+        if video_id not in merged:
+            merged[video_id] = video
+        else:
+            row = merged[video_id]
+            for field in ("regions", "queries", "discovery_source"):
+                for value in video.get(field) or []:
+                    if value not in row.setdefault(field, []):
+                        row[field].append(value)
+            for field in ("title", "channel", "channel_id", "published_at", "views", "duration_seconds", "url"):
+                if not row.get(field) and video.get(field):
+                    row[field] = video[field]
+    videos = list(merged.values())
+    print("[TREND SCANNER] Combined official API + public search unique videos:", len(videos))
     videos = _enrich_with_youtube_api(videos)
     videos = [_score_video(x) for x in videos]
     videos.sort(key=lambda x: x.get("trend_score", 0), reverse=True)
