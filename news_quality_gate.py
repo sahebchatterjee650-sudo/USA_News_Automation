@@ -22,6 +22,7 @@ CATEGORY_RULES = [
     ("SPORTS", ("cricket", "icc", "ipl", "wpl", "bcci", "test match", "odi", "t20", "football", "soccer", "fifa", "uefa", "premier league", "champions league", "world cup", "tennis", "atp", "wta", "grand slam", "badminton", "bwf", "olympics", "olympic", "paralympic", "formula 1", "formula one", "f1", "motogp", "nba", "wnba", "fiba", "basketball", "baseball", "mlb", "nfl", "rugby", "golf", "athletics", "marathon", "esports", "esport", "tournament", "championship", "playoff", "quarterfinal", "semifinal", "final", "transfer", "coach", "athlete", "team", "match", "league")),
     ("GAMING & ESPORTS", ("esports", "esport", "video game", "gaming", "game studio", "game release", "twitch", "steam", "playstation", "xbox", "nintendo", "game developer")),
     ("YOUTH, EDUCATION & CAREERS", ("student", "students", "university", "college", "scholarship", "internship", "career", "skills training", "apprenticeship", "exam results", "education")),
+    ("SCIENCE & SPACE", ("space", "nasa", "mars", "perseverance", "rocket launch", "james webb", "international space station", "moon exploration", "telescope", "solar system")),
     ("WORLD NEWS", ("ukraine", "russia", "iran", "israel", "gaza", "nato", "zelensky", "putin", "warship", "diplomacy", "international")),
 ]
 STOPWORDS = {
@@ -127,6 +128,51 @@ def validate_rendered_assets(video_path, thumbnail_path, captions_path):
         return False, duration_reason
     return True, f"validated {width}x{height}, {duration:.2f}s, audio/video, thumbnail and captions"
 
+
+
+
+def validate_opening_hook(script, headline, source_text="", min_words=5, max_words=9):
+    """Require a concise first sentence that is explicitly anchored to the story."""
+    text = re.sub(r"\s+", " ", (script or "")).strip()
+    if not text:
+        return False, "empty narration; no opening hook"
+    first_sentence = re.split(r"(?<=[.!?])\s+", text, maxsplit=1)[0].strip()
+    words = re.findall(r"[A-Za-z0-9]+(?:['’][A-Za-z0-9]+)?", first_sentence)
+    if not min_words <= len(words) <= max_words:
+        return False, f"opening hook must contain {min_words}-{max_words} words; found {len(words)}"
+    lowered = first_sentence.lower()
+    filler = (
+        "welcome back", "in today's video", "in this video", "here is what",
+        "here's what", "let's dive", "let us dive", "breaking news",
+        "digital orbit", "subscribe", "stay tuned", "look beyond earth",
+    )
+    if any(phrase in lowered for phrase in filler):
+        return False, "generic intro, channel plug, or filler detected in the opening hook"
+    stopwords = {
+        "about", "after", "again", "also", "and", "are", "been", "before",
+        "could", "does", "from", "have", "into", "just", "more", "new",
+        "now", "official", "officials", "over", "says", "said", "that",
+        "their", "there", "these", "this", "those", "today", "under",
+        "what", "when", "where", "which", "while", "will", "with", "would",
+        "your", "report", "update", "latest", "news",
+    }
+    hook_terms = {
+        token.lower() for token in re.findall(r"[A-Za-z0-9]{3,}", first_sentence)
+        if token.lower() not in stopwords
+    }
+    headline_terms = {
+        token.lower() for token in re.findall(r"[A-Za-z0-9]{3,}", headline or "")
+        if token.lower() not in stopwords
+    }
+    if headline_terms and not (hook_terms & headline_terms):
+        return False, "opening hook does not name a concrete subject from the headline"
+    source_terms = {
+        token.lower() for token in re.findall(r"[A-Za-z0-9]{3,}", source_text or "")
+        if token.lower() not in stopwords
+    }
+    if source_terms and not (hook_terms & source_terms):
+        return False, "opening hook is not grounded in the supplied source"
+    return True, f"{len(words)}-word story-specific opening hook"
 
 
 def validate_original_narration(script, source_text, min_words=40, max_words=85):
