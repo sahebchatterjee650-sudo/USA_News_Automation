@@ -27,9 +27,29 @@ def clean(s):
     s=html.unescape(re.sub(r"<[^>]+>"," ",str(s or "")))
     s=re.sub(r"https?://\S+","",s)
     return re.sub(r"\s+"," ",s).strip()
+def asset_is_recent(d, max_age_days=None, now=None):
+    """Reject undated or old catalog footage; accept only recent NASA releases."""
+    raw=str((d or {}).get("date_created") or "").strip()
+    if not raw:
+        return False
+    try:
+        created=datetime.fromisoformat(raw.replace("Z","+00:00"))
+    except (TypeError,ValueError):
+        return False
+    if created.tzinfo is None:
+        created=created.replace(tzinfo=timezone.utc)
+    current=now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current=current.replace(tzinfo=timezone.utc)
+    age_days=(current-created).total_seconds()/86400
+    limit=int(max_age_days if max_age_days is not None else os.getenv("NASA_MAX_ASSET_AGE_DAYS","90"))
+    return -1 <= age_days <= limit
+
 def usable(d):
     title=clean(d.get("title","")); desc=clean(d.get("description",""))
     if len(title)<8 or len(desc)<60: return False
+    if not asset_is_recent(d):
+        return False
     low=(title+" "+desc).lower()
     # Do not reject NASA catalog records merely because they contain the words
     # "copyright" or "credit". Only clear restrictions trigger an automatic skip.
@@ -100,18 +120,19 @@ def candidates(seen,count):
 def script_for(d):
     title=clean(d.get("title","NASA Space Discovery")).rstrip(". ")
     desc=clean(d.get("description",""))
+    title_words=re.findall(r"[A-Za-z0-9]+(?:['’][A-Za-z0-9]+)?",title)
+    hook_subject=" ".join(title_words[:5]) or "a new space observation"
+    hook=f"NASA's recent video features {hook_subject}."
     parts=[x.strip() for x in re.split(r"(?<=[.!?])\s+",desc) if len(x.strip())>25]
     excerpt=[]; n=0
     for p in parts:
-        if n+len(p.split())>78: break
+        if n+len(p.split())>58: break
         excerpt.append(p); n+=len(p.split())
-        if n>=48: break
-    factual=" ".join(excerpt) or " ".join(desc.split()[:65])
-    cta=("What would you like to learn about next? Comment below. "
-         "The next video could be made for you. Subscribe to Digital Orbit "
-         "for more amazing space discoveries.")
-    return re.sub(r"\s+"," ",f"Look beyond Earth. {title}. {factual} "
-                  f"This footage comes from NASA's public media library. {cta}").strip()
+        if n>=45: break
+    factual=" ".join(excerpt) or " ".join(desc.split()[:58])
+    cta="Subscribe to Digital Orbit for more verified space updates."
+    return re.sub(r"\s+"," ",f"{hook} {factual} {cta}").strip()
+
 async def voice(text,path):
     await edge_tts.Communicate(text,VOICE,rate="+2%").save(str(path))
 def duration(path):
