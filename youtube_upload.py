@@ -89,6 +89,129 @@ def get_recent_video_titles(max_pages=10):
     print("Loaded recent YouTube titles for duplicate check:", len(titles))
     return titles
 
+
+def find_recent_video_by_title(title, max_pages=10, youtube=None):
+    """Find an exact normalized title in the channel uploads playlist.
+
+    The lookup includes private and scheduled uploads owned by this channel.
+    It fails closed if channel history cannot be read.
+    """
+    target = normalize_title(title)
+    if not target:
+        return None
+    service = youtube or get_youtube_service()
+    channel_response = service.channels().list(
+        part="contentDetails", mine=True
+    ).execute()
+    channels = channel_response.get("items", [])
+    if not channels:
+        raise RuntimeError("Could not identify the authorized YouTube channel.")
+    playlist_id = channels[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+    page_token = None
+    for _ in range(max(1, int(max_pages))):
+        page = service.playlistItems().list(
+            part="snippet,contentDetails",
+            playlistId=playlist_id,
+            maxResults=50,
+            pageToken=page_token,
+        ).execute()
+        for item in page.get("items", []):
+            snippet = item.get("snippet", {})
+            if normalize_title(snippet.get("title", "")) != target:
+                continue
+            video_id = (
+                item.get("contentDetails", {}).get("videoId")
+                or snippet.get("resourceId", {}).get("videoId")
+            )
+            if video_id:
+                return {"video_id": video_id, "title": snippet.get("title", "")}
+        page_token = page.get("nextPageToken")
+        if not page_token:
+            break
+    return None
+
+
+def _insert_video_once_or_recover(youtube, title, path, body, chunksize):
+    """Insert at most once; reconcile an ambiguous response before any retry."""
+    existing = find_recent_video_by_title(title, youtube=youtube)
+    if existing:
+        print("DUPLICATE UPLOAD BLOCKED: exact title already exists:", existing["video_id"])
+        return existing["video_id"], "already_exists"
+
+    media = MediaFileUpload(
+        str(path), mimetype="video/mp4", resumable=True, chunksize=chunksize
+    )
+    request = youtube.videos().insert(
+        part="snippet,status",
+        body=body,
+        media_body=media,
+        notifySubscribers=False,
+    )
+    try:
+        response = None
+        while response is None:
+            _, response = request.next_chunk()
+        return response["id"], "created"
+    except Exception as upload_error:
+        # A server may have accepted the upload even when the client lost the
+        # final response. Check channel history; never send a second insert in
+        # the same call when the outcome is uncertain.
+        try:
+            recovered = find_recent_video_by_title(title, youtube=youtube)
+        except Exception as lookup_error:
+            raise RuntimeError(
+                "YouTube upload outcome is uncertain and channel history could not "
+                "be checked. No second upload was attempted to prevent duplicates."
+            ) from lookup_error
+        if recovered:
+            print("UPLOAD RECOVERED FROM CHANNEL HISTORY:", recovered["video_id"])
+            return recovered["video_id"], "recovered"
+        raise RuntimeError(
+            "YouTube upload response was lost and no matching upload is visible yet. "
+            "No automatic re-insert was attempted; the next run must reconcile channel history."
+        ) from upload_error
+
+
+def _attach_thumbnail_with_retries(youtube, video_id, thumb, keep_private_on_failure=True):
+    """Retry only the thumbnail operation for one known video ID."""
+    last_error = None
+    for attempt in range(1, 4):
+        try:
+            thumbnail_media = MediaFileUpload(
+                str(thumb), mimetype="image/jpeg", resumable=True
+            )
+            youtube.thumbnails().set(
+                videoId=video_id, media_body=thumbnail_media
+            ).execute()
+            return "uploaded"
+        except Exception as error:
+            last_error = error
+            print(
+                f"Thumbnail attempt {attempt}/3 failed for existing video {video_id}: "
+                f"{str(error)[:300]}"
+            )
+            if attempt < 3:
+                time.sleep(attempt * 2)
+
+    privacy_note = "Video remains unchanged."
+    if keep_private_on_failure:
+        try:
+            youtube.videos().update(
+                part="status",
+                body={"id": video_id, "status": {"privacyStatus": "private"}},
+            ).execute()
+            privacy_note = "Video was kept private."
+        except Exception as privacy_error:
+            privacy_note = (
+                "WARNING: YouTube did not confirm the private-status update: "
+                + str(privacy_error)[:200]
+            )
+    raise RuntimeError(
+        f"Thumbnail upload failed for video {video_id}. {privacy_note} "
+        f"Last error: {str(last_error)[:300]}"
+    ) from last_error
+
+
 def first_future_publish_time():
     """Honor the workflow's explicit UTC batch release time.
 
@@ -197,6 +320,11 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
     path = Path(video_path)
     if not path.exists() or path.stat().st_size < 100_000:
         raise RuntimeError(f"Video file is missing or too small: {path}")
+    if not thumbnail_path:
+        raise RuntimeError("A custom Shorts thumbnail is mandatory; refusing upload before creating a video.")
+    thumb = Path(thumbnail_path)
+    if not thumb.exists() or thumb.stat().st_size < 10_000:
+        raise RuntimeError(f"Mandatory Shorts thumbnail missing or too small: {thumb}")
 
     if publish_immediately:
         # Keep uploads private until a safe future publishAt time; space two
@@ -371,44 +499,29 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
         "status": status_payload
     }
 
-    last_error = None
-    for attempt in range(1, 4):
-        try:
-            media = MediaFileUpload(str(path), mimetype="video/mp4", resumable=True, chunksize=8 * 1024 * 1024)
-            request = youtube.videos().insert(
-                part="snippet,status",
-                body=body,
-                media_body=media,
-                notifySubscribers=False
-            )
-            response = None
-            while response is None:
-                _, response = request.next_chunk()
-            video_id = response["id"]
-            try:
-                thumbnail_media = MediaFileUpload(str(thumb), mimetype="image/jpeg", resumable=True)
-                youtube.thumbnails().set(videoId=video_id, media_body=thumbnail_media).execute()
-                thumbnail_result = "uploaded"
-            except Exception as thumb_error:
-                try:
-                    youtube.videos().update(part="status", body={"id": video_id, "status": {"privacyStatus": "private"}}).execute()
-                finally:
-                    raise RuntimeError(f"Short {video_id} kept private because its unique thumbnail upload failed: {str(thumb_error)[:350]}") from thumb_error
-            result = {
-                "video_id": video_id,
-                "url": f"https://www.youtube.com/shorts/{video_id}",
-                "publish_at_utc": publish_at.astimezone(UTC).isoformat(),
-                "thumbnail": thumbnail_result
-            }
-            print("YOUTUBE SCHEDULED:", json.dumps(result))
-            return result
-        except Exception as exc:
-            last_error = exc
-            print(f"YouTube upload attempt {attempt}/3 failed: {str(exc)[:500]}")
-            if attempt < 3:
-                time.sleep(attempt * 10)
+    video_id, upload_state = _insert_video_once_or_recover(
+        youtube, title, path, body, chunksize=8 * 1024 * 1024
+    )
+    if upload_state == "already_exists":
+        return {
+            "video_id": video_id,
+            "url": f"https://www.youtube.com/shorts/{video_id}",
+            "already_exists": True,
+            "thumbnail": "unchanged",
+        }
 
-    raise RuntimeError(f"YouTube upload failed after 3 attempts: {last_error}")
+    thumbnail_result = _attach_thumbnail_with_retries(
+        youtube, video_id, thumb, keep_private_on_failure=True
+    )
+    result = {
+        "video_id": video_id,
+        "url": f"https://www.youtube.com/shorts/{video_id}",
+        "publish_at_utc": publish_at.astimezone(UTC).isoformat(),
+        "thumbnail": thumbnail_result,
+        "recovered_after_ambiguous_insert": upload_state == "recovered",
+    }
+    print("YOUTUBE SCHEDULED:", json.dumps(result))
+    return result    raise RuntimeError(f"YouTube upload failed after 3 attempts: {last_error}")
 
 def upload_long_video(video_path, headline, description, source_url="", category_id="25", publish_offset_minutes=0, thumbnail_path=None, seo_tags=None, contains_synthetic_media=False):
     """Upload a long-form video privately; disclose realistic synthetic/altered media when actually present."""
@@ -471,36 +584,26 @@ def upload_long_video(video_path, headline, description, source_url="", category
                    "publishAt": publish_at.astimezone(ZoneInfo("UTC")).isoformat().replace("+00:00", "Z"),
                    "selfDeclaredMadeForKids": False, "containsSyntheticMedia": bool(contains_synthetic_media)}
     }
-    last_error = None
-    video_id = None
-    for attempt in range(1, 4):
-        try:
-            media = MediaFileUpload(str(path), mimetype="video/mp4", resumable=True, chunksize=8*1024*1024)
-            request = youtube.videos().insert(part="snippet,status", body=body, media_body=media, notifySubscribers=False)
-            response = None
-            while response is None:
-                _, response = request.next_chunk()
-            video_id = response["id"]
-            thumbnail_media = MediaFileUpload(str(thumb), mimetype="image/jpeg", resumable=True)
-            try:
-                youtube.thumbnails().set(videoId=video_id, media_body=thumbnail_media).execute()
-            except Exception as thumb_error:
-                # Never allow a video with a missing mandatory thumbnail to go public.
-                youtube.videos().update(part="status", body={"id":video_id,"status":{"privacyStatus":"private"}}).execute()
-                raise RuntimeError(f"Video {video_id} kept private because mandatory thumbnail upload failed: {str(thumb_error)[:300]}") from thumb_error
-            thumbnail_result = "uploaded"
-            result = {"video_id": video_id, "url": f"https://www.youtube.com/watch?v={video_id}",
-                      "publish_at_utc": publish_at.astimezone(UTC).isoformat(),
-                      "thumbnail": thumbnail_result}
-            print("YOUTUBE LONG-FORM SCHEDULED:", json.dumps(result))
-            return result
-        except Exception as exc:
-            if video_id:
-                raise RuntimeError(
-                    f"Video {video_id} uploaded, but its thumbnail failed: {str(exc)[:400]}"
-                ) from exc
-            last_error = exc
-            print(f"Long-form upload attempt {attempt}/3 failed: {str(exc)[:400]}")
-            if attempt < 3:
-                time.sleep(attempt * 12)
-    raise RuntimeError(f"Long-form YouTube upload failed: {last_error}")
+    video_id, upload_state = _insert_video_once_or_recover(
+        youtube, seo_title, path, body, chunksize=8 * 1024 * 1024
+    )
+    if upload_state == "already_exists":
+        return {
+            "video_id": video_id,
+            "url": f"https://www.youtube.com/watch?v={video_id}",
+            "already_exists": True,
+            "thumbnail": "unchanged",
+        }
+
+    thumbnail_result = _attach_thumbnail_with_retries(
+        youtube, video_id, thumb, keep_private_on_failure=True
+    )
+    result = {
+        "video_id": video_id,
+        "url": f"https://www.youtube.com/watch?v={video_id}",
+        "publish_at_utc": publish_at.astimezone(UTC).isoformat(),
+        "thumbnail": thumbnail_result,
+        "recovered_after_ambiguous_insert": upload_state == "recovered",
+    }
+    print("YOUTUBE LONG-FORM SCHEDULED:", json.dumps(result))
+    return result    raise RuntimeError(f"Long-form YouTube upload failed: {last_error}")
