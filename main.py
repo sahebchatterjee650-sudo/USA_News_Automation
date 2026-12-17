@@ -3225,6 +3225,14 @@ def main():
                 command[0] + " is not installed."
             )
 
+    # Optional Data.gov dataset discovery: supporting public data only, never an independent news claim.
+    try:
+        from data_gov import collect_data_gov_datasets
+        data_gov_report = collect_data_gov_datasets(VIDEO_DIR)
+        print("DATA.GOV DATASETS DISCOVERED:", data_gov_report.get("total", 0))
+    except Exception as data_gov_error:
+        print("DATA.GOV discovery unavailable; continuing without it:", type(data_gov_error).__name__, str(data_gov_error)[:180])
+
     feed_entries = fetch_multi_source_news()
     trend_topics = fetch_google_trends_us()
     # Expanded USA + worldwide discovery and public competitor SEO audit.
