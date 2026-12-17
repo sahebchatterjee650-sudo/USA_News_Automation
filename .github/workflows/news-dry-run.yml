@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "main.py"
+      - "youtube_upload.py"
       - "longform_daily.py"
       - "news_quality_gate.py"
       - "growth_quality.py"
