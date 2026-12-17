@@ -11,7 +11,7 @@ import re
 import statistics
 import time
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 REGION_QUERIES = {
@@ -93,7 +93,7 @@ def _discover_youtube_data_api_results():
         print("[TREND SCANNER] Official YouTube Search API unavailable: OAuth service:", type(exc).__name__, str(exc)[:180])
         return []
     collected = {}
-    published_after = (datetime.now(timezone.utc) - __import__("datetime").timedelta(hours=48)).isoformat().replace("+00:00", "Z")
+    published_after = (datetime.now(timezone.utc) - timedelta(hours=48)).isoformat().replace("+00:00", "Z")
     for query in queries:
         try:
             response = youtube.search().list(
