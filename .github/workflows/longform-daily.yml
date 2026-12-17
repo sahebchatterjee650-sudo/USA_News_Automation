@@ -60,7 +60,7 @@ jobs:
           YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
           YOUTUBE_ANALYTICS_TOKEN_JSON: ${{ secrets.YOUTUBE_ANALYTICS_TOKEN_JSON }}
           LONGFORM_UPLOAD_ENABLED: "true"
-          LONGFORM_DAILY_TARGET: "2"
+          LONGFORM_DAILY_TARGET: "1"
           LONGFORM_MAX_DOWNLOAD_MB: "400"
           PYTHONUNBUFFERED: "1"
         run: python -u longform_daily.py
