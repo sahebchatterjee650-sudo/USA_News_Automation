@@ -287,6 +287,103 @@ def check_dvids(results):
         record(results, "DVIDS Live API", "ERROR", type(exc).__name__)
 
 
+
+def check_visual_and_data_providers(results):
+    """Read-only one-result checks for optional providers used by the newsroom."""
+    # NPS API: public park/news data discovery; no media download.
+    nps_key = os.getenv("NPS_API_KEY", "").strip()
+    if nps_key:
+        try:
+            payload = request_json(
+                "https://developer.nps.gov/api/v1/parks",
+                params={"api_key": nps_key, "limit": 1},
+            )
+            rows = payload.get("data") or []
+            record(results, "National Park Service API", "PASS" if isinstance(rows, list) else "WARN",
+                   f"Authenticated park catalogue query; sample records: {len(rows) if isinstance(rows, list) else 0}.")
+        except requests.HTTPError as exc:
+            code = getattr(exc.response, "status_code", "HTTP_ERROR")
+            record(results, "National Park Service API", f"HTTP_{code}", "NPS catalogue request rejected.")
+        except (requests.RequestException, ValueError) as exc:
+            record(results, "National Park Service API", "ERROR", type(exc).__name__)
+    else:
+        record(results, "National Park Service API", "NOT_CONFIGURED", "NPS_API_KEY was not passed.")
+
+    data_key = os.getenv("DATA_GOV_API_KEY", "").strip()
+    if data_key:
+        try:
+            payload = request_json(
+                "https://api.gsa.gov/technology/datagov/v4/search",
+                params={"q": "United States economy", "page": 1, "page_size": 1},
+                headers={"X-Api-Key": data_key},
+            )
+            rows = payload.get("results") or []
+            record(results, "Data.gov catalog API", "PASS" if isinstance(rows, list) else "WARN",
+                   f"Authenticated dataset discovery; sample records: {len(rows) if isinstance(rows, list) else 0}.")
+        except requests.HTTPError as exc:
+            code = getattr(exc.response, "status_code", "HTTP_ERROR")
+            record(results, "Data.gov catalog API", f"HTTP_{code}", "Data.gov catalogue request rejected.")
+        except (requests.RequestException, ValueError) as exc:
+            record(results, "Data.gov catalog API", "ERROR", type(exc).__name__)
+    else:
+        record(results, "Data.gov catalog API", "NOT_CONFIGURED", "DATA_GOV_API_KEY was not passed.")
+
+    pexels_key = os.getenv("PEXELS_API_KEY", "").strip()
+    if pexels_key:
+        try:
+            payload = request_json(
+                "https://api.pexels.com/v1/search",
+                params={"query": "United States Capitol", "per_page": 1},
+                headers={"Authorization": pexels_key},
+            )
+            rows = payload.get("photos") or []
+            record(results, "Pexels image/video API", "PASS",
+                   f"Authenticated image search; sample photos: {len(rows)}. Video search is checked during rendering.")
+        except requests.HTTPError as exc:
+            code = getattr(exc.response, "status_code", "HTTP_ERROR")
+            record(results, "Pexels image/video API", f"HTTP_{code}", "Pexels search request rejected.")
+        except (requests.RequestException, ValueError) as exc:
+            record(results, "Pexels image/video API", "ERROR", type(exc).__name__)
+    else:
+        record(results, "Pexels image/video API", "NOT_CONFIGURED", "PEXELS_API_KEY was not passed.")
+
+    pixabay_key = os.getenv("PIXABAY_API_KEY", "").strip()
+    if pixabay_key:
+        try:
+            payload = request_json(
+                "https://pixabay.com/api/",
+                params={"key": pixabay_key, "q": "United States Capitol", "per_page": 1, "safesearch": "true"},
+            )
+            rows = payload.get("hits") or []
+            record(results, "Pixabay image API", "PASS",
+                   f"Authenticated image search; sample images: {len(rows)}.")
+        except requests.HTTPError as exc:
+            code = getattr(exc.response, "status_code", "HTTP_ERROR")
+            record(results, "Pixabay image API", f"HTTP_{code}", "Pixabay search request rejected.")
+        except (requests.RequestException, ValueError) as exc:
+            record(results, "Pixabay image API", "ERROR", type(exc).__name__)
+    else:
+        record(results, "Pixabay image API", "NOT_CONFIGURED", "PIXABAY_API_KEY was not passed.")
+
+    smithsonian_key = os.getenv("SMITHSONIAN_API_KEY", "").strip()
+    if smithsonian_key:
+        try:
+            payload = request_json(
+                "https://api.si.edu/openaccess/api/v1.0/search",
+                params={"api_key": smithsonian_key, "q": "United States Capitol", "rows": 1},
+            )
+            response = payload.get("response") or {}
+            rows = response.get("rows") or []
+            record(results, "Smithsonian Open Access API", "PASS" if payload.get("status") in (None, "ok") else "WARN",
+                   f"Authenticated catalogue search; sample records: {len(rows)}. Only CC0 assets are eligible in rendering.")
+        except requests.HTTPError as exc:
+            code = getattr(exc.response, "status_code", "HTTP_ERROR")
+            record(results, "Smithsonian Open Access API", f"HTTP_{code}", "Smithsonian search request rejected.")
+        except (requests.RequestException, ValueError) as exc:
+            record(results, "Smithsonian Open Access API", "ERROR", type(exc).__name__)
+    else:
+        record(results, "Smithsonian Open Access API", "NOT_CONFIGURED", "SMITHSONIAN_API_KEY was not passed.")
+
 def check_new_public_sources(results):
     """Read-only smoke checks for the newly integrated official news sources."""
     checks = (
@@ -360,6 +457,7 @@ def main():
         ("YouTube Data", check_youtube_data),
         ("YouTube Analytics", check_youtube_analytics),
         ("DVIDS", check_dvids),
+        ("visual and data providers", check_visual_and_data_providers),
         ("new official public sources", check_new_public_sources),
     ):
         try:
