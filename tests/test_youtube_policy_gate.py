@@ -15,7 +15,7 @@ class YouTubePolicyGateTests(unittest.TestCase):
             script_text=("NASA's latest telescope update provides new details about the mission. "
                          "The official material describes the observation and its scientific context. "
                          "This explainer separates confirmed findings from what researchers have not "
-                         "yet established, and explains why the next observations matter to the field."),
+                         "yet established, and explains why the next observations matter to the field. It also notes the limits of the available evidence."),
             is_shorts=True,
         )
         values.update(overrides)
