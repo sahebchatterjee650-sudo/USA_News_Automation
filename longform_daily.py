@@ -865,8 +865,12 @@ def main():
     # A missing NPS key, empty NPS catalogue, or restrictive NPS rights metadata
     # must never block eligible NASA/DVIDS/CDC/LOC/archive long-form production.
     # Interview-style titles/descriptions are ranked first inside each source.
+    # NPS is intentionally first so its newly verified published MP4 footage
+    # gets a real production attempt before other providers can fill the daily target.
+    # Every provider remains a fallback if NPS fails narration, relevance, footage,
+    # rights, rendering, QC, or SEO gates.
     source_sets=[
-        ("DVIDS",get_dvids()),("NOAA",get_noaa()),("NASA",get_nasa()),("NPS",get_nps()),
+        ("NPS",get_nps()),("DVIDS",get_dvids()),("NOAA",get_noaa()),("NASA",get_nasa()),
         ("CDC",get_cdc()),("LOC",get_loc()),
         ("Internet Archive",get_internet_archive())
     ]
