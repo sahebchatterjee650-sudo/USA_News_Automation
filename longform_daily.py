@@ -608,7 +608,7 @@ def originality_gate(title,narration,source_text=""):
 def render(source,item,clips,narration):
     """Render a narrated long-form video with burned-in captions; fail closed if voiceover fails."""
     slug=re.sub(r"[^a-z0-9]+","_",item["title"].lower())[:50].strip("_")
-    audio=OUT/f"{source}_{slug}.mp3"; final=OUT/f"{source}_{slug}.mp4"
+    audio=OUT/f"{source}_{slug}.mp3"; final=OUT/f"{slug}.mp4"
     parts=[]; total=0.0
     for i,clip in enumerate(clips):
         seconds=duration(clip)
@@ -874,6 +874,11 @@ def main():
         ("CDC",get_cdc()),("LOC",get_loc()),
         ("Internet Archive",get_internet_archive())
     ]
+    # Rotate the first-choice provider daily so the daily target does not
+    # permanently favor whichever source appears first in this list.
+    rotation_day=datetime.now(timezone.utc).date().toordinal() % len(source_sets)
+    source_sets=source_sets[rotation_day:]+source_sets[:rotation_day]
+    log("Daily source rotation:",[name for name,_ in source_sets])
     # Hard cap the production target at two long-form videos per daily run.
     try:
         daily_target = max(1, min(2, int(os.getenv("LONGFORM_DAILY_TARGET", "2"))))
