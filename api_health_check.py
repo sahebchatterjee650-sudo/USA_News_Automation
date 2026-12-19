@@ -290,24 +290,35 @@ def check_dvids(results):
 
 def check_visual_and_data_providers(results):
     """Read-only one-result checks for optional providers used by the newsroom."""
-    # NPS API: public park/news data discovery; no media download.
+    # NPS multimedia videos: authenticate the exact endpoint used for footage.
     nps_key = os.getenv("NPS_API_KEY", "").strip()
     if nps_key:
         try:
             payload = request_json(
-                "https://developer.nps.gov/api/v1/parks",
-                params={"api_key": nps_key, "limit": 1},
+                "https://developer.nps.gov/api/v1/multimedia/videos",
+                params={"q": "wildlife", "limit": 10, "start": 0},
+                headers={"X-Api-Key": nps_key, "Accept": "application/json"},
             )
             rows = payload.get("data") or []
-            record(results, "National Park Service API", "PASS" if isinstance(rows, list) else "WARN",
-                   f"Authenticated park catalogue query; sample records: {len(rows) if isinstance(rows, list) else 0}.")
+            if not isinstance(rows, list):
+                raise ValueError("NPS multimedia/videos response did not contain a data list.")
+            mp4_count = sum(
+                1 for item in rows
+                if any(
+                    "video/mp4" in str(v.get("fileType") or "").lower()
+                    or str(v.get("url") or "").lower().split("?")[0].endswith(".mp4")
+                    for v in (item.get("versions") or []) if isinstance(v, dict)
+                )
+            )
+            record(results, "National Park Service Video API", "PASS",
+                   f"Authenticated multimedia/videos query succeeded; records: {len(rows)}; records with MP4 rendition: {mp4_count}.")
         except requests.HTTPError as exc:
             code = getattr(exc.response, "status_code", "HTTP_ERROR")
-            record(results, "National Park Service API", f"HTTP_{code}", "NPS catalogue request rejected.")
+            record(results, "National Park Service Video API", f"HTTP_{code}", "NPS multimedia/videos request rejected.")
         except (requests.RequestException, ValueError) as exc:
-            record(results, "National Park Service API", "ERROR", type(exc).__name__)
+            record(results, "National Park Service Video API", "ERROR", type(exc).__name__)
     else:
-        record(results, "National Park Service API", "NOT_CONFIGURED", "NPS_API_KEY was not passed.")
+        record(results, "National Park Service Video API", "NOT_CONFIGURED", "NPS_API_KEY was not passed.")
 
     data_key = os.getenv("DATA_GOV_API_KEY", "").strip()
     if data_key:
