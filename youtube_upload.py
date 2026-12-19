@@ -461,6 +461,15 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
     ])
     description = "\n".join(description_parts)
 
+    # Mandatory YouTube policy/metadata gate before Shorts upload.
+    from youtube_policy_gate import validate_news_upload
+    policy_ok, policy_reasons = validate_news_upload(
+        title, description, all_tags, source_url, script_text,
+        is_shorts=True, contains_synthetic_media=contains_synthetic_media
+    )
+    if not policy_ok:
+        raise RuntimeError("YOUTUBE POLICY GATE FAILED: " + "; ".join(policy_reasons))
+    print("YOUTUBE POLICY GATE PASS: Shorts source, narration and metadata checks passed.")
     # Fail closed on empty or mismatched upload metadata.
     if not 20 <= len(title) <= 100:
         raise RuntimeError("SHORTS SEO GATE FAILED: title must be 20-100 characters.")
