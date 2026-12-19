@@ -55,32 +55,41 @@ jobs:
               print(line, flush=True)
               report.append(line)
 
-          # Verify that at least one rights-approved NPS MP4 is actually reachable.
+          def probe_mp4(source_name, candidates):
+              mp4_items = [item for item in candidates
+                           if item.get("direct_url", "").lower().split("?")[0].endswith(".mp4")]
+              if not mp4_items:
+                  raise SystemExit(f"{source_name} live footage test failed: no rights-approved MP4 candidates.")
+              probe = mp4_items[0]
+              try:
+                  with requests.get(probe["direct_url"],
+                                    headers={"Range": "bytes=0-4095",
+                                             "User-Agent": "DigitalOrbit-ReadOnly-Preflight/1.0"},
+                                    stream=True, timeout=(15, 30)) as response:
+                      if response.status_code not in (200, 206):
+                          raise RuntimeError(f"HTTP {response.status_code}")
+                      first_chunk = next(response.iter_content(chunk_size=4096), b"")
+                      if len(first_chunk) < 16 or b"ftyp" not in first_chunk[:64]:
+                          raise RuntimeError("response did not contain an MP4 file signature")
+                      print(f"{source_name} LIVE FOOTAGE TEST: PASS | HTTP {response.status_code} | "
+                            f"MP4 signature verified | {probe.get('title', 'untitled')[:100]}", flush=True)
+              except Exception as exc:
+                  raise SystemExit(f"{source_name} live footage test failed: {type(exc).__name__}: {exc}")
+
+          # Check a real NOAA Ocean Exploration asset as well as NPS, not only catalogue counts.
+          noaa_items = get_noaa()
+          noaa_approved = [item for item in noaa_items
+                           if len(item.get("description", "").split()) > 25 and rights_check(item)]
+          probe_mp4("NOAA OCEAN EXPLORATION", noaa_approved)
+
           nps_items = get_nps()
           nps_approved = [item for item in nps_items
                           if len(item.get("description", "").split()) > 25 and rights_check(item)]
-          if not nps_approved:
-              raise SystemExit("NPS live footage test failed: no rights-approved, descriptive MP4 candidates.")
-
-          probe = nps_approved[0]
-          probe_url = probe.get("direct_url", "")
-          try:
-              with requests.get(probe_url, headers={"Range": "bytes=0-4095",
-                                                     "User-Agent": "DigitalOrbit-ReadOnly-Preflight/1.0"},
-                                stream=True, timeout=(15, 30)) as response:
-                  if response.status_code not in (200, 206):
-                      raise RuntimeError(f"HTTP {response.status_code}")
-                  first_chunk = next(response.iter_content(chunk_size=4096), b"")
-                  if len(first_chunk) < 16 or b"ftyp" not in first_chunk[:64]:
-                      raise RuntimeError("response did not contain an MP4 file signature")
-                  print(f"NPS LIVE FOOTAGE TEST: PASS | HTTP {response.status_code} | "
-                        f"MP4 signature verified | {probe.get('title', 'untitled')[:100]}", flush=True)
-          except Exception as exc:
-              raise SystemExit(f"NPS live footage test failed: {type(exc).__name__}: {exc}")
+          probe_mp4("NPS", nps_approved)
 
           summary = "\n".join(["## Official video source preflight", "",
                                *report, "",
-                               "This check queries official catalogues, validates rights metadata, and reads only the first small byte range of one NPS MP4 to verify that the footage URL is reachable. It does not render or upload videos."])
+                               "This check queries official catalogues, validates rights metadata, and reads only the first small byte range of one NOAA Ocean Exploration MP4 and one NPS MP4 to verify that both footage URLs are reachable. It does not render or upload videos."])
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
               handle.write(summary + "\n")
           PY
