@@ -2229,9 +2229,9 @@ def create_ass(script, duration, path):
         )
 
         file.write(
-            "Style: News,DejaVu Sans,40,"
+            "Style: News,DejaVu Sans,38,"
             "&H00FFFFFF,&H000000FF,&H00000000,&H80000000,"
-            "-1,0,0,0,100,100,0,0,1,3,1,5,80,80,0,1\n\n"
+            "-1,0,0,0,100,100,0,0,1,3,1,5,110,110,0,1\n\n"
         )
 
         file.write("[Events]\n")
@@ -2268,7 +2268,7 @@ def create_ass(script, duration, path):
                 caption += r"\N" + second
 
             caption = (
-                r"{\an5\pos(540,1575)}"
+                r"{\an5\pos(540,1390)}"
                 + caption
             )
 
