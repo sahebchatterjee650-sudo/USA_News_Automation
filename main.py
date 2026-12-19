@@ -3332,24 +3332,29 @@ def main():
     seen = set()
     seen_headlines = set()
 
-    # Compare against recent videos already on the YouTube channel, not only
-    # this workflow run, so the next scheduled batch cannot repost the same headline.
+    # Production must verify channel history before publishing to prevent duplicates.
+    # A safe dry-run has uploads disabled and must not require a working YouTube OAuth
+    # token merely to render/test one local MP4; it uses only this run's local dedupe.
     from youtube_upload import get_recent_video_titles, normalize_title
-    try:
-        published_titles = get_recent_video_titles()
-    except Exception as duplicate_check_error:
-        message = str(duplicate_check_error).lower()
-        quota_limited = any(term in message for term in (
-            "quotaexceeded", "quota exceeded", "daily limit", "rate limit",
-            "ratelimitexceeded", "userratelimitexceeded", "429"
-        ))
-        if quota_limited:
-            raise RuntimeError(
-                "YOUTUBE READ QUOTA EXHAUSTED: refusing this production batch because "
-                "channel-history duplicate verification is unavailable. This fail-closed "
-                "guard prevents previously uploaded stories from being reposted."
-            ) from duplicate_check_error
-        else:
+    dry_run = os.getenv("DRY_RUN", "false").strip().lower() in ("1", "true", "yes", "on")
+    if dry_run:
+        published_titles = set()
+        print("SAFE DRY-RUN: skipping YouTube channel-history lookup; no upload is permitted.")
+    else:
+        try:
+            published_titles = get_recent_video_titles()
+        except Exception as duplicate_check_error:
+            message = str(duplicate_check_error).lower()
+            quota_limited = any(term in message for term in (
+                "quotaexceeded", "quota exceeded", "daily limit", "rate limit",
+                "ratelimitexceeded", "userratelimitexceeded", "429"
+            ))
+            if quota_limited:
+                raise RuntimeError(
+                    "YOUTUBE READ QUOTA EXHAUSTED: refusing this production batch because "
+                    "channel-history duplicate verification is unavailable. This fail-closed "
+                    "guard prevents previously uploaded stories from being reposted."
+                ) from duplicate_check_error
             raise RuntimeError(
                 "YouTube channel lookup failed for a non-quota reason. "
                 "Check OAuth token and permissions."
