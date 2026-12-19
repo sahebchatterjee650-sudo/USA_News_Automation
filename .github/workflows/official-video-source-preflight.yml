@@ -6,6 +6,7 @@ on:
     paths:
       - "longform_daily.py"
       - ".github/workflows/official-video-source-preflight.yml"
+      - ".github/workflows/official-video-source-preflight.yml"
   workflow_dispatch:
 
 permissions:
@@ -28,20 +29,24 @@ jobs:
           python-version: "3.12"
       - name: Install source-check dependencies
         run: python -m pip install requests edge-tts
-      - name: Check DVIDS and NOAA published video catalogues (no downloads, no uploads)
+      - name: Check DVIDS, NOAA and NPS published video catalogues (no uploads)
         env:
           DVIDS_API_KEY: ${{ secrets.DVIDS_API_KEY }}
+          NPS_API_KEY: ${{ secrets.NPS_API_KEY }}
           PYTHONUNBUFFERED: "1"
         run: |
           python - <<'PY'
           import os
-          from longform_daily import get_dvids, get_noaa, rights_check
+          from longform_daily import get_dvids, get_noaa, get_nps, rights_check
 
           if not os.getenv("DVIDS_API_KEY", "").strip():
               raise SystemExit("DVIDS_API_KEY is missing from repository secrets.")
 
+          if not os.getenv("NPS_API_KEY", "").strip():
+              raise SystemExit("NPS_API_KEY is missing from repository secrets.")
+
           report = []
-          for name, fetch in (("DVIDS", get_dvids), ("NOAA", get_noaa)):
+          for name, fetch in (("DVIDS", get_dvids), ("NOAA", get_noaa), ("NPS", get_nps)):
               items = fetch()
               descriptive = [item for item in items if len(item.get("description", "").split()) > 25]
               approved = [item for item in descriptive if rights_check(item)]
