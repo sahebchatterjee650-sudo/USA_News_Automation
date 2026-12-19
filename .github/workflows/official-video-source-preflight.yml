@@ -6,7 +6,6 @@ on:
     paths:
       - "longform_daily.py"
       - ".github/workflows/official-video-source-preflight.yml"
-      - ".github/workflows/official-video-source-preflight.yml"
   workflow_dispatch:
 
 permissions:
@@ -38,7 +37,7 @@ jobs:
           python - <<'PY'
           import os
           import requests
-          from longform_daily import get_dvids, get_noaa, get_nps, get_loc, rights_check
+          from longform_daily import get_dvids, get_noaa, get_nps, get_loc, get_internet_archive, rights_check
 
           if not os.getenv("DVIDS_API_KEY", "").strip():
               raise SystemExit("DVIDS_API_KEY is missing from repository secrets.")
@@ -76,7 +75,17 @@ jobs:
               except Exception as exc:
                   raise SystemExit(f"{source_name} live footage test failed: {type(exc).__name__}: {exc}")
 
-          # Check real MP4 delivery from all four official footage providers.
+          # Check Internet Archive licensed MP4 files before the other providers.
+          ia_items = get_internet_archive()
+          ia_descriptive = [item for item in ia_items if len(item.get("description", "").split()) > 25]
+          ia_approved = [item for item in ia_descriptive if rights_check(item)]
+          print(f"Internet Archive: discovered={len(ia_items)}, longform-description={len(ia_descriptive)}, rights-approved={len(ia_approved)}", flush=True)
+          if ia_approved:
+              probe_mp4("INTERNET ARCHIVE", ia_approved)
+          else:
+              print("INTERNET ARCHIVE LIVE FOOTAGE TEST: NOT VERIFIED | no eligible licensed MP4 candidates returned by current search.", flush=True)
+
+          # Check real MP4 delivery from the other official footage providers.
           loc_items = get_loc()
           loc_descriptive = [item for item in loc_items if len(item.get("description", "").split()) > 25]
           loc_approved = [item for item in loc_descriptive if rights_check(item)]
@@ -103,7 +112,7 @@ jobs:
 
           summary = "\n".join(["## Official video source preflight", "",
                                *report, "",
-                               "This check queries official catalogues, validates rights metadata, and reads only the first small byte range of one DVIDS MP4, one NOAA Ocean Exploration MP4, and one NPS MP4; it also reports Library of Congress candidate availability and probes an eligible LOC MP4 when found to verify that both footage URLs are reachable. It does not render or upload videos."])
+                               "This check queries official catalogues, validates rights metadata, and reads only the first small byte range of one DVIDS MP4, one NOAA Ocean Exploration MP4, one NPS MP4, and eligible Library of Congress and Internet Archive MP4s when available. It does not render or upload videos. It does not render or upload videos."])
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
               handle.write(summary + "\n")
           PY
