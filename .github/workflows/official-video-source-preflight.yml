@@ -76,7 +76,12 @@ jobs:
               except Exception as exc:
                   raise SystemExit(f"{source_name} live footage test failed: {type(exc).__name__}: {exc}")
 
-          # Check a real NOAA Ocean Exploration asset as well as NPS, not only catalogue counts.
+          # Check real MP4 delivery from all three official footage providers.
+          dvids_items = get_dvids()
+          dvids_approved = [item for item in dvids_items
+                            if len(item.get("description", "").split()) > 25 and rights_check(item)]
+          probe_mp4("DVIDS", dvids_approved)
+
           noaa_items = get_noaa()
           noaa_approved = [item for item in noaa_items
                            if len(item.get("description", "").split()) > 25 and rights_check(item)]
@@ -89,7 +94,7 @@ jobs:
 
           summary = "\n".join(["## Official video source preflight", "",
                                *report, "",
-                               "This check queries official catalogues, validates rights metadata, and reads only the first small byte range of one NOAA Ocean Exploration MP4 and one NPS MP4 to verify that both footage URLs are reachable. It does not render or upload videos."])
+                               "This check queries official catalogues, validates rights metadata, and reads only the first small byte range of one DVIDS MP4, one NOAA Ocean Exploration MP4, and one NPS MP4 to verify that both footage URLs are reachable. It does not render or upload videos."])
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
               handle.write(summary + "\n")
           PY
