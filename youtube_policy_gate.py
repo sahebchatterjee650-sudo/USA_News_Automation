@@ -41,7 +41,7 @@ def validate_news_upload(title, description, tags, source_url, script_text="",
         reasons.append("description exceeds safe YouTube API limit")
     if not _is_https_url(source_url):
         reasons.append("a verifiable HTTPS source link is required for news")
-    if len(re.findall(r"[A-Za-z0-9']+", script)) < (45 if is_shorts else 250):
+    if len(re.findall(r"[A-Za-z0-9']+", script)) < (40 if is_shorts else 250):
         reasons.append("original narration is missing or too thin for this format")
     if len(tags) < 5:
         reasons.append("at least five relevant tags are required")
