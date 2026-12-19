@@ -840,6 +840,15 @@ def create(source,items,offset):
           f"FOOTAGE SOURCES AND CREDITS\n{credits}\n\n"
           f"Subscribe to Digital Orbit for more carefully sourced documentaries and explainers.\n\n"
           f"#DigitalOrbit #{source} #Explained #Documentary #Science")
+    # Mandatory YouTube policy/metadata gate before long-form upload.
+    from youtube_policy_gate import validate_news_upload
+    policy_ok, policy_reasons = validate_news_upload(
+        title, desc, tags, item.get("url", ""), narration,
+        is_shorts=False, contains_synthetic_media=False
+    )
+    if not policy_ok:
+        raise RuntimeError("YOUTUBE POLICY GATE FAILED: " + "; ".join(policy_reasons))
+    log("YOUTUBE POLICY GATE PASS: long-form source, narration and metadata checks passed")
     if not (20 <= len(title) <= 100 and len(desc) >= 200 and len(tags) >= 5 and "#DigitalOrbit" in desc):
         raise RuntimeError("SEO GATE FAILED: title/description/tags/hashtags incomplete; upload blocked.")
     log("LONG-FORM SEO GATE PASS",json.dumps({"title_chars":len(title),"description_chars":len(desc),"tags":len(tags)}))
