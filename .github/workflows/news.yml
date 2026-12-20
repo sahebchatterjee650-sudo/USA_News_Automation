@@ -129,6 +129,16 @@ jobs:
         run: |
           python -u api_health_check.py
 
+      # Build read-only own-channel Analytics feedback before selecting the next batch.
+      # Missing/expired Analytics OAuth must not block news production.
+      - name: Build own-channel Analytics feedback for editorial ranking
+        if: env.RUN_BATCH == 'true'
+        continue-on-error: true
+        env:
+          YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+          YOUTUBE_ANALYTICS_TOKEN_JSON: ${{ secrets.YOUTUBE_ANALYTICS_TOKEN_JSON }}
+        run: python -u analytics_feedback.py
+
       # =================================
       # GENERATE VIDEOS
       # =================================
@@ -182,6 +192,8 @@ jobs:
             output_videos/community_quiz_*.txt
             output_videos/daily_top_3.txt
             output_videos/growth_priority_report.txt
+            longform_output/analytics_feedback.json
+            longform_output/analytics_feedback.md
             output_videos/youtube_viral_news_monitor.json
             output_videos/trend_research_report.json
             output_videos/trend_research_report.txt
