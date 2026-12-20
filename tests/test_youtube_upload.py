@@ -144,7 +144,8 @@ class YouTubeUploadIdempotencyTests(unittest.TestCase):
             "Congress advanced the Epstein transparency bill after lawmakers "
             "voted on the measure. The Senate action followed the House vote. "
             "The official record describes the next step and the confirmed result. "
-            "Digital Orbit explains the verified details for viewers."
+            "Digital Orbit explains the verified details for viewers. "
+            "The report separates confirmed facts from claims that remain unverified."
         )
 
     def tearDown(self):
