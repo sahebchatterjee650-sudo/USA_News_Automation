@@ -651,6 +651,37 @@ def optimize_shorts_title(headline, category="TOP NEWS"):
         title = (shortened or title[:92]) + "…"
     return title
 
+def analytics_topic_feedback():
+    """Return measured own-channel topic scores; ignore tiny samples and missing reports."""
+    path = Path("longform_output/analytics_feedback.json")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        rows = [
+            row for row in data.get("topic_performance", [])
+            if int(row.get("videos", 0) or 0) >= 2 and float(row.get("score", 0) or 0) > 0
+        ]
+        rows.sort(key=lambda row: float(row.get("score", 0) or 0), reverse=True)
+        return rows[:3]
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return []
+
+
+def analytics_topic_bonus(headline):
+    """Small, capped ranking nudge from own-channel evidence; never overrides news quality."""
+    rows = analytics_topic_feedback()
+    if not rows:
+        return 0, ""
+    try:
+        from growth_quality import classify_topic
+        category, _, _ = classify_topic(headline, "")
+    except Exception:
+        return 0, ""
+    matched = next((row for row in rows if row.get("category") == category), None)
+    if not matched:
+        return 0, ""
+    return 4, f"own-channel Analytics topic signal: {category}"
+
+
 def score_viral_opportunity(entry):
     """
     Editorial prioritization score (0-100), NOT a prediction of virality.
@@ -716,6 +747,12 @@ def score_viral_opportunity(entry):
     if experiment_bonus:
         score += experiment_bonus
         reasons.append(f"Studio-informed topic test: {category} ({experiment_bonus:+d})")
+
+    # Own-channel Analytics is a weak tie-breaker only, and requires >=2 measured videos.
+    analytics_bonus, analytics_reason = analytics_topic_bonus(headline)
+    if analytics_bonus:
+        score += analytics_bonus
+        reasons.append(analytics_reason)
 
     # Specific names, figures or dates make a headline easier to understand.
     if re.search(r"\d", headline):
@@ -3513,6 +3550,10 @@ Consider these story-specific hook directions generated from the headline:
 {candidate_hook_guidance}
 Treat them as optional framing ideas only. Verify every phrase against the publisher material,
 discard any angle that is not explicitly supported, and write a fresh 5-9 word opening.
+Own-channel Analytics topic signal (directional; only categories with at least two measured videos):
+{", ".join(f"{row.get('category')}: score {row.get('score')}" for row in analytics_topic_feedback()) or "not enough measured data; use the normal editorial mix"}.
+Use this only as a weak tie-breaker when choosing among equally important, equally well-sourced stories.
+Never inflate a headline or weaken verification to chase a topic score.
 Write an ORIGINAL spoken script for a 30-45 second YouTube Short (55-80 words).
 Channel editorial mix experiment (7 days; ranking preference, never a hard quota):
 - 35% US politics, law and court decisions with clear public consequences
