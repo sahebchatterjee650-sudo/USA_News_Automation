@@ -3073,8 +3073,9 @@ def make_video(headline, script, index, news_image=None, summary=""):
                 PEXELS_VIDEO_CLIPS[index] = pexels_clip
     except Exception as pexels_error:
         print("Pexels sports B-roll selection skipped:", type(pexels_error).__name__, str(pexels_error)[:150])
-    if dvids_clip and Path(dvids_clip).exists():
-        # Real moving footage replaces the still-image slideshow; captions and
+    prefer_animated_slideshow = os.getenv("PREFER_ANIMATED_STORY_SLIDESHOW", "true").strip().lower() in ("1", "true", "yes")
+    if (not prefer_animated_slideshow) and dvids_clip and Path(dvids_clip).exists():
+        # Optional documentary footage mode. The default uses story-specific animated scenes.
         # broadcast graphics remain layered on top.
         video_filter = (
             "scale=1080:1920:force_original_aspect_ratio=increase,"
@@ -3086,7 +3087,7 @@ def make_video(headline, script, index, news_image=None, summary=""):
             f"fade=t=out:st={max(0, duration - 0.45):.3f}:d=0.45"
         )
         print("VIDEO VISUAL SOURCE: DVIDS real moving footage.")
-    elif pexels_clip and Path(pexels_clip).exists():
+    elif (not prefer_animated_slideshow) and pexels_clip and Path(pexels_clip).exists():
         video_filter = (
             "scale=1080:1920:force_original_aspect_ratio=increase,"
             "crop=1080:1920,setsar=1,fps=25,"
@@ -3097,7 +3098,7 @@ def make_video(headline, script, index, news_image=None, summary=""):
             f"fade=t=out:st={max(0, duration - 0.45):.3f}:d=0.45"
         )
         print("VIDEO VISUAL SOURCE: Pexels licensed moving sports B-roll (not match footage).")
-    elif mixkit_clip and Path(mixkit_clip).exists():
+    elif (not prefer_animated_slideshow) and mixkit_clip and Path(mixkit_clip).exists():
         video_filter = (
             "scale=1080:1920:force_original_aspect_ratio=increase,"
             "crop=1080:1920,setsar=1,fps=25,"
@@ -3112,8 +3113,8 @@ def make_video(headline, script, index, news_image=None, summary=""):
         video_filter = (
             "scale=1080:1920:force_original_aspect_ratio=increase,"
             "crop=1080:1920,setsar=1,"
-            "zoompan=z='1+0.035*(0.5-0.5*cos(PI*on/100))':"
-            "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+            "zoompan=z='1+0.045*(0.5-0.5*cos(PI*on/100))':"
+            + ("x='iw/2-(iw/zoom/2)+sin(on/85)*24':y='ih/2-(ih/zoom/2)-cos(on/110)*18':" if index % 2 else "x='iw/2-(iw/zoom/2)-sin(on/85)*24':y='ih/2-(ih/zoom/2)+cos(on/110)*18':")
             f"d={max(1, round(duration * 25 / max(1, len(visuals))))}:s=1080x1920:fps=25,"
             "eq=contrast=1.045:saturation=1.08:brightness=-0.008,"
             "unsharp=5:5:0.35:3:3:0.15,vignette=PI/5,"
@@ -3130,6 +3131,18 @@ def make_video(headline, script, index, news_image=None, summary=""):
         "x='-tw+min(t/0.45\\,1)*(tw+135)':y=1340,"
         "drawbox=x=0:y=230:w='min(t/0.8\\,1)*1080':h=7:"
         "color=0x19AAE1@1:t=fill"
+    )
+    headline_path = VIDEO_DIR / f"headline_{index:02}.txt"
+    headline_path.write_text((headline or "").strip().upper(), encoding="utf-8")
+    headline_file = filter_path(headline_path)
+    headline_motion_filter = (
+        f"drawbox=x=42:y='210+if(lt(t,0.75),(1-t/0.75)*-170,0)':w=996:h=190:"
+        "color=0x07172D@0.88:t=fill,"
+        f"drawtext=textfile='{headline_file}':reload=0:"
+        "fontfile='/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf':"
+        "fontsize=43:fontcolor=white:line_spacing=8:"
+        "x='(w-tw)/2':y='245+if(lt(t,0.75),(1-t/0.75)*-170,0)':"
+        "borderw=2:bordercolor=black"
     )
     ticker_path = VIDEO_DIR / f"ticker_{index:02}.txt"
     ticker_path.write_text(
@@ -3155,7 +3168,7 @@ def make_video(headline, script, index, news_image=None, summary=""):
         "drawbox=x=60:y=365:w=960:h=5:color=0x19AAE1@0.75:t=fill"
     )
     video_filter += (
-        "," + lower_third_filter + "," + ticker_filter
+        "," + headline_motion_filter + "," + lower_third_filter + "," + ticker_filter
         + "," + motion_graphics_filter
     )
     audio_filter = "highpass=f=75,loudnorm=I=-16:TP=-1.5:LRA=11"
