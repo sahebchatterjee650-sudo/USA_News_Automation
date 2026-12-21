@@ -3115,7 +3115,7 @@ def make_video(headline, script, index, news_image=None, summary=""):
             "crop=1080:1920,setsar=1,"
             "zoompan=z='1+0.045*(0.5-0.5*cos(PI*on/100))':"
             + ("x='iw/2-(iw/zoom/2)+sin(on/85)*24':y='ih/2-(ih/zoom/2)-cos(on/110)*18':" if index % 2 else "x='iw/2-(iw/zoom/2)-sin(on/85)*24':y='ih/2-(ih/zoom/2)+cos(on/110)*18':")
-            f"d={max(1, round(duration * 25 / max(1, len(visuals))))}:s=1080x1920:fps=25,"
+            + f"d={max(1, round(duration * 25 / max(1, len(visuals))))}:s=1080x1920:fps=25,"
             "eq=contrast=1.045:saturation=1.08:brightness=-0.008,"
             "unsharp=5:5:0.35:3:3:0.15,vignette=PI/5,"
             f"ass=filename='{ass}':fontsdir='/usr/share/fonts/truetype/dejavu',"
