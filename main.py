@@ -165,6 +165,45 @@ def error_code(error):
 # GEMINI SCRIPT GENERATION
 # =========================================================
 
+def generate_deepseek_script(prompt):
+    """Use DeepSeek as the first secondary script provider; never log API credentials."""
+    api_key = os.getenv("DEEPSEEK_API_KEY", "").strip()
+    if not api_key:
+        print("DeepSeek fallback unavailable: DEEPSEEK_API_KEY is not configured.")
+        return ""
+
+    model = os.getenv("DEEPSEEK_MODEL", "deepseek-chat").strip() or "deepseek-chat"
+    try:
+        response = requests.post(
+            "https://api.deepseek.com/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json={
+                "model": model,
+                "messages": [
+                    {"role": "system", "content": (
+                        "You are the editorial writer for Digital Orbit. Return only an original, factual "
+                        "55-80 word spoken YouTube Shorts narration. Use only facts in the supplied source. "
+                        "Do not add unsupported claims, dates, quotes, numbers, or motives. If evidence is "
+                        "insufficient, return exactly SKIP_STORY."
+                    )},
+                    {"role": "user", "content": prompt},
+                ],
+                "temperature": 0.3, "max_tokens": 350, "stream": False,
+            },
+            timeout=(15, 75),
+        )
+        response.raise_for_status()
+        payload = response.json()
+        script = payload.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
+        if script:
+            print("Script generated using DeepSeek fallback:", model)
+            return script
+        print("DeepSeek returned an empty response.")
+    except Exception as error:
+        status = getattr(getattr(error, "response", None), "status_code", None)
+        print("DeepSeek fallback failed:", status or type(error).__name__, str(error)[:250])
+    return ""
+
 def generate_groq_script(prompt):
     """Use Groq's free-plan API only after Gemini is unavailable."""
     api_key = os.getenv("GROQ_API_KEY", "").strip()
@@ -282,7 +321,12 @@ def generate_script(keys, prompt):
     else:
         print("Gemini unavailable or no Gemini key configured; checking free API fallback.")
 
-    print("Gemini unavailable for this story. Switching to free API fallback.")
+    print("Gemini unavailable for this story. Trying secondary providers in order.")
+    deepseek_script = generate_deepseek_script(prompt)
+    if deepseek_script:
+        return deepseek_script
+
+    print("DeepSeek unavailable. Trying Groq fallback.")
     return generate_groq_script(prompt)
 
 
