@@ -605,6 +605,42 @@ def originality_gate(title,narration,source_text=""):
     return True,f"originality checks passed; source grounding {grounding:.0%}; {len(paragraphs)} substantive paragraphs"
 
 
+def align_footage_to_narration(clips,assets,narration):
+    """Order real, rights-cleared footage by the narration paragraph it best illustrates."""
+    if not clips or not assets or len(clips)!=len(assets):
+        return clips
+    stop={"the","and","for","with","from","that","this","into","over","after","before",
+          "they","them","their","there","where","when","what","which","about","have",
+          "has","had","will","would","could","should","been","being","also","than",
+          "then","while","were","was","are","but","not","its","our","you","your"}
+    def words(value):
+        return {w for w in re.findall(r"[a-z0-9]{3,}",str(value or "").lower()) if w not in stop}
+    paragraphs=[p.strip() for p in re.split(r"\\n\\s*\\n",narration) if len(p.split())>=12]
+    if not paragraphs:
+        paragraphs=[narration]
+    asset_terms=[]
+    for asset in assets:
+        asset_terms.append(words(asset.get("title","")+" "+asset.get("description","")[:1800]))
+    # For each asset, find the earliest paragraph it is most relevant to.
+    ranked=[]
+    for index,terms_set in enumerate(asset_terms):
+        best_position=len(paragraphs)
+        best_score=0.0
+        for p_index,paragraph in enumerate(paragraphs):
+            p_terms=words(paragraph)
+            score=len(terms_set & p_terms)/max(1,min(len(terms_set),len(p_terms)))
+            if score>best_score:
+                best_score=score
+                best_position=p_index
+        ranked.append((best_position,-best_score,index))
+    order=[x[2] for x in sorted(ranked)]
+    log("Narration-to-footage alignment order",[
+        {"asset":assets[i].get("title","")[:90],"paragraph_index":ranked[i][0]}
+        for i in order
+    ])
+    return [clips[i] for i in order]
+
+
 def render(source,item,clips,narration):
     """Render a narrated long-form video with burned-in captions; fail closed if voiceover fails."""
     slug=re.sub(r"[^a-z0-9]+","_",item["title"].lower())[:50].strip("_")
@@ -812,7 +848,7 @@ def create(source,items,offset):
     if len(clips)<3:
         log(source,"skipped: at least 3 distinct rights-cleared footage assets are required; found",len(clips))
         return None
-    video=render(source,item,clips,narration)
+    # Sequence official footage in the order its subject matter appears in the narration.\n    clips=align_footage_to_narration(clips,used,narration)\n    video=render(source,item,clips,narration)
     thumbnail=make_thumbnail(clips[0],item,video.with_suffix(".jpg"))
     sources=[{"title":x["title"],"url":x.get("url",""),"credit":x.get("credit","")} for x in used]
     # Build factual, topic-specific SEO metadata before any upload.
