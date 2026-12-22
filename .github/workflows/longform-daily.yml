@@ -63,7 +63,23 @@ jobs:
           LONGFORM_DAILY_TARGET: "3"
           LONGFORM_MAX_DOWNLOAD_MB: "400"
           PYTHONUNBUFFERED: "1"
-        run: python -u longform_daily.py
+        run: |
+          set -Eeuo pipefail
+          for attempt in 1 2 3; do
+            echo "Daily NPS/DVIDS/NASA production attempt ${attempt}/3"
+            if python -u longform_daily.py; then
+              echo "Daily production completed successfully."
+              exit 0
+            fi
+            status=$?
+            if [ "${attempt}" -lt 3 ]; then
+              if [ "${attempt}" -eq 1 ]; then delay=120; else delay=300; fi
+              echo "Production attempt failed (exit ${status}); retrying in ${delay}s."
+              sleep "${delay}"
+            fi
+          done
+          echo "All three production attempts failed."
+          exit 1
       - name: Create and schedule two Shorts per approved long-form video
         if: success()
         env:
