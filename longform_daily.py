@@ -615,7 +615,7 @@ def align_footage_to_narration(clips,assets,narration):
           "then","while","were","was","are","but","not","its","our","you","your"}
     def words(value):
         return {w for w in re.findall(r"[a-z0-9]{3,}",str(value or "").lower()) if w not in stop}
-    paragraphs=[p.strip() for p in re.split(r"\\n\\s*\\n",narration) if len(p.split())>=12]
+    paragraphs=[p.strip() for p in re.split(r"\n\s*\n",narration) if len(p.split())>=12]
     if not paragraphs:
         paragraphs=[narration]
     asset_terms=[]
