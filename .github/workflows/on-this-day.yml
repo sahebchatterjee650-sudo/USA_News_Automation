@@ -1,6 +1,12 @@
 name: Digital Orbit - America On This Day
 
 on:
+  push:
+    paths:
+      - "on_this_day_daily.py"
+      - "longform_daily.py"
+      - "shorts_from_longform.py"
+      - ".github/workflows/on-this-day.yml"
   schedule:
     - cron: "30 2 * * *"
       timezone: "Etc/UTC"
