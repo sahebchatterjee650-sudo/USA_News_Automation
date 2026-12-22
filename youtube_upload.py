@@ -212,6 +212,43 @@ def _attach_thumbnail_with_retries(youtube, video_id, thumb, keep_private_on_fai
     ) from last_error
 
 
+
+def get_video_publication_state(youtube, video_id):
+    """Read YouTube's authoritative privacy, schedule and publication state."""
+    response = youtube.videos().list(
+        part="snippet,status,statistics", id=video_id, maxResults=1
+    ).execute()
+    items = response.get("items", [])
+    if not items:
+        raise RuntimeError(
+            f"YouTube returned no video details for upload ID {video_id}; "
+            "publication state remains unverified."
+        )
+    video = items[0]
+    status = video.get("status", {})
+    snippet = video.get("snippet", {})
+    statistics = video.get("statistics", {})
+    privacy = status.get("privacyStatus", "unknown")
+    publish_at = status.get("publishAt")
+    published_at = snippet.get("publishedAt")
+    if privacy == "public" and published_at:
+        state = "published"
+    elif privacy == "private" and publish_at:
+        state = "scheduled"
+    elif privacy == "private":
+        state = "private"
+    elif privacy == "unlisted":
+        state = "unlisted"
+    else:
+        state = "unverified"
+    return {
+        "publication_state": state,
+        "privacy_status": privacy,
+        "publish_at": publish_at,
+        "published_at": published_at,
+        "view_count": int(statistics.get("viewCount", 0) or 0),
+    }
+
 def first_future_publish_time():
     """Honor the workflow's explicit UTC batch release time.
 
@@ -512,16 +549,21 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
         youtube, title, path, body, chunksize=8 * 1024 * 1024
     )
     if upload_state == "already_exists":
-        return {
+        publication = get_video_publication_state(youtube, video_id)
+        result = {
             "video_id": video_id,
             "url": f"https://www.youtube.com/shorts/{video_id}",
             "already_exists": True,
             "thumbnail": "unchanged",
+            **publication,
         }
+        print("YOUTUBE EXISTING VIDEO STATE VERIFIED:", json.dumps(result))
+        return result
 
     thumbnail_result = _attach_thumbnail_with_retries(
         youtube, video_id, thumb, keep_private_on_failure=True
     )
+    publication = get_video_publication_state(youtube, video_id)
     result = {
         "video_id": video_id,
         "url": f"https://www.youtube.com/shorts/{video_id}",
@@ -529,6 +571,7 @@ def upload_video(video_path, headline, source_url="", index=0, contains_syntheti
         "thumbnail": thumbnail_result,
         "already_exists": False,
         "recovered_after_ambiguous_insert": upload_state == "recovered",
+        **publication,
     }
     print("YOUTUBE SCHEDULED:", json.dumps(result))
     return result
