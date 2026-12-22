@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-nasa-and-dvids:
+  build-nps-dvids-and-nasa:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -47,7 +47,7 @@ jobs:
           YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
           YOUTUBE_ANALYTICS_TOKEN_JSON: ${{ secrets.YOUTUBE_ANALYTICS_TOKEN_JSON }}
         run: python -u analytics_feedback.py
-      - name: Generate and schedule videos from verified official sources
+      - name: Generate one rights-cleared video each from NPS, DVIDS and NASA
         env:
           GOOGLE_API_KEY_1: ${{ secrets.GOOGLE_API_KEY_1 }}
           GOOGLE_API_KEY_2: ${{ secrets.GOOGLE_API_KEY_2 }}
@@ -60,7 +60,7 @@ jobs:
           YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
           YOUTUBE_ANALYTICS_TOKEN_JSON: ${{ secrets.YOUTUBE_ANALYTICS_TOKEN_JSON }}
           LONGFORM_UPLOAD_ENABLED: "true"
-          LONGFORM_DAILY_TARGET: "1"
+          LONGFORM_DAILY_TARGET: "3"
           LONGFORM_MAX_DOWNLOAD_MB: "400"
           PYTHONUNBUFFERED: "1"
         run: python -u longform_daily.py
