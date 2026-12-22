@@ -614,33 +614,16 @@ def render(source,item,clips,narration):
         seconds=duration(clip)
         if seconds<=0: continue
         part=OUT/f"{source}_{slug}_part{i}.mp4"
-        # Give each footage segment a distinct visual treatment and gentle motion.
-        # The deterministic sequence avoids identical static framing across every story.
-        looks=[
-            "eq=contrast=1.10:saturation=1.22:brightness=0.01,unsharp=5:5:0.45:3:3:0.15",
-            "eq=contrast=1.16:saturation=0.88:brightness=0.015,unsharp=5:5:0.35:3:3:0.10",
-            "eq=contrast=1.06:saturation=1.32:brightness=-0.005,colorbalance=rs=0.03:gs=0.01:bs=-0.025",
-            "eq=contrast=1.13:saturation=1.05:brightness=0.02,colorbalance=rs=-0.02:gs=0.005:bs=0.035"
-        ]
-        look=looks[(i+sum(ord(ch) for ch in source))%len(looks)]
-        motion=[
-            "0.5+0.32*sin(n/170)",
-            "0.5+0.32*cos(n/190)",
-            "0.5+0.30*sin(n/230+1.2)",
-            "0.5+0.30*cos(n/210+0.8)"
-        ][i%4]
-        motion_y=[
-            "0.5+0.25*cos(n/210)",
-            "0.5+0.25*sin(n/180)",
-            "0.5+0.25*cos(n/240+0.7)",
-            "0.5+0.25*sin(n/220+1.1)"
-        ][i%4]
+        # Preserve authentic source footage. Avoid synthetic camera movement,
+        # aggressive color grading, fake depth, or AI-like visual effects.
+        # Only standardize delivery format and apply a restrained natural finish.
         visual_filter=(
-            "scale=2048:1152:force_original_aspect_ratio=increase,"
-            f"crop=1920:1080:x='(in_w-out_w)*({motion})':y='(in_h-out_h)*({motion_y})',"
-            f"{look},fps=25,setsar=1,fade=t=in:st=0:d=0.35"
+            "scale=1920:1080:force_original_aspect_ratio=increase,"
+            "crop=1920:1080,fps=25,setsar=1,"
+            "eq=contrast=1.02:saturation=1.03:brightness=0,"
+            "unsharp=5:5:0.12:3:3:0.04"
         )
-        subprocess.run(["ffmpeg","-y","-i",str(clip),"-vf",visual_filter,"-an","-c:v","libx264","-preset","veryfast","-crf","23","-pix_fmt","yuv420p",str(part)],check=True,capture_output=True,timeout=900)
+        subprocess.run(["ffmpeg","-y","-i",str(clip),"-vf",visual_filter,"-an","-c:v","libx264","-preset","veryfast","-crf","22","-pix_fmt","yuv420p",str(part)],check=True,capture_output=True,timeout=900)
         parts.append(part); total+=seconds
     if not parts or total<=0: raise RuntimeError("No valid footage duration available.")
     concat=OUT/f"{source}_{slug}_concat.txt"
