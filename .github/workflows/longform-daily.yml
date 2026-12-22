@@ -2,7 +2,7 @@ name: Digital Orbit Daily Long Videos
 
 on:
   schedule:
-    - cron: "0 9 * * *"
+    - cron: "0 1 * * *"
       timezone: "Etc/UTC"
   workflow_dispatch:
 
@@ -70,8 +70,9 @@ jobs:
             if python -u longform_daily.py; then
               echo "Daily production completed successfully."
               exit 0
+            else
+              status=$?
             fi
-            status=$?
             if [ "${attempt}" -lt 3 ]; then
               if [ "${attempt}" -eq 1 ]; then delay=120; else delay=300; fi
               echo "Production attempt failed (exit ${status}); retrying in ${delay}s."
