@@ -72,6 +72,14 @@ class _Videos:
 
         return _Call(next_chunk=next_chunk)
 
+    def list(self, **kwargs):
+        video_id = kwargs.get("id", "")
+        return _Call({"items": [{
+            "id": video_id,
+            "snippet": {"publishedAt": self.service.published_at},
+            "status": {"privacyStatus": self.service.privacy_status, "publishAt": self.service.publish_at},
+            "statistics": {"viewCount": str(self.service.view_count)},
+        }]})
     def update(self, **kwargs):
         self.service.private_updates.append(kwargs)
         return _Call({"id": kwargs.get("body", {}).get("id")})
@@ -117,6 +125,10 @@ class _FakeYouTube:
         self.insert_calls = 0
         self.thumbnail_video_ids = []
         self.private_updates = []
+        self.privacy_status = "private"
+        self.publish_at = "2026-12-22T16:00:00Z"
+        self.published_at = None
+        self.view_count = 0
 
     def channels(self):
         return _Channels(self)
@@ -173,6 +185,8 @@ class YouTubeUploadIdempotencyTests(unittest.TestCase):
         self.assertEqual(fake.thumbnail_video_ids, ["video-1"])
         self.assertEqual(result["video_id"], "video-1")
         self.assertFalse(result["already_exists"])
+        self.assertEqual(result["publication_state"], "scheduled")
+        self.assertEqual(result["privacy_status"], "private")
 
     def test_exact_existing_title_blocks_a_second_video_insert(self):
         fake = _FakeYouTube(existing_title=self.title)
@@ -180,6 +194,17 @@ class YouTubeUploadIdempotencyTests(unittest.TestCase):
         self.assertEqual(fake.insert_calls, 0)
         self.assertTrue(result["already_exists"])
         self.assertEqual(result["video_id"], "existing-video")
+        self.assertEqual(result["publication_state"], "scheduled")
+        self.assertEqual(result["publish_at"], "2026-12-22T16:00:00Z")
+
+    def test_public_video_is_counted_only_with_published_at(self):
+        fake = _FakeYouTube(existing_title=self.title)
+        fake.privacy_status = "public"
+        fake.publish_at = None
+        fake.published_at = "2026-12-22T02:00:00Z"
+        result = self.call_upload(fake)
+        self.assertEqual(result["publication_state"], "published")
+        self.assertEqual(result["published_at"], "2026-12-22T02:00:00Z")
 
     def test_ambiguous_upload_response_is_reconciled_before_retry(self):
         fake = _FakeYouTube(ambiguous_insert=True)
