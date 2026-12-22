@@ -926,9 +926,11 @@ def main():
     }
     (OUT/"daily_report.json").write_text(json.dumps(report,indent=2))
     log("Finished:",len(results),"of",daily_target,"target videos. No source is forced through rights or SEO gates.")
-    if not results:
+    if len(results) < daily_target:
+        missing=[name for name in ("NPS","DVIDS","NASA") if not source_diagnostics.get(name,{}).get("produced")]
         raise SystemExit(
-            "LONG-FORM PRODUCTION FAILED: zero videos passed source, rights, narration, footage, QC and SEO gates. "
+            f"LONG-FORM DAILY TARGET NOT MET: produced {len(results)}/{daily_target}; "
+            f"missing sources: {', '.join(missing) or 'unknown'}. "
             "See daily_report.json and provider diagnostics; workflow must not report a successful production run."
         )
 if __name__=="__main__": main()
