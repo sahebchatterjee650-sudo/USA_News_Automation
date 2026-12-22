@@ -208,6 +208,7 @@ def _oauth_credentials(secret_name, scopes):
 
 
 def check_youtube_data(results):
+    """Read-only channel and latest-upload publication-state verification."""
     try:
         from googleapiclient.discovery import build
         credentials = _oauth_credentials(
@@ -218,14 +219,55 @@ def check_youtube_data(results):
             ],
         )
         service = build("youtube", "v3", credentials=credentials, cache_discovery=False)
-        response = service.channels().list(part="id,snippet", mine=True, maxResults=1).execute()
+        response = service.channels().list(
+            part="id,snippet,contentDetails", mine=True, maxResults=1
+        ).execute()
         channels = response.get("items", [])
         if not channels:
             raise RuntimeError("OAuth succeeded, but no channel was returned.")
-        title = (channels[0].get("snippet") or {}).get("title", "Channel identified")
-        record(results, "YouTube Data API (read-only channel lookup)", "PASS", f"Authorized channel lookup succeeded: {title}. No upload or channel change performed.")
+        channel = channels[0]
+        title = (channel.get("snippet") or {}).get("title", "Channel identified")
+        uploads = (channel.get("contentDetails") or {}).get("relatedPlaylists", {}).get("uploads")
+        if not uploads:
+            raise RuntimeError("Authorized channel uploads playlist was not returned.")
+        page = service.playlistItems().list(
+            part="contentDetails", playlistId=uploads, maxResults=10
+        ).execute()
+        ids = [
+            (item.get("contentDetails") or {}).get("videoId")
+            for item in page.get("items", [])
+        ]
+        ids = [video_id for video_id in ids if video_id]
+        if not ids:
+            record(results, "YouTube Data API (read-only channel + publication check)", "PASS",
+                   f"Authorized channel: {title}; uploads playlist is readable and currently has no recent video IDs.")
+            return
+        details = service.videos().list(
+            part="snippet,status", id=",".join(ids[:10]), maxResults=10
+        ).execute().get("items", [])
+        states = []
+        for video in details:
+            status = video.get("status") or {}
+            snippet = video.get("snippet") or {}
+            privacy = status.get("privacyStatus", "unknown")
+            publish_at = status.get("publishAt")
+            published_at = snippet.get("publishedAt")
+            if privacy == "public" and published_at:
+                state = "PUBLISHED"
+            elif privacy == "private" and publish_at:
+                state = "SCHEDULED"
+            elif privacy == "private":
+                state = "PRIVATE"
+            elif privacy == "unlisted":
+                state = "UNLISTED"
+            else:
+                state = "UNVERIFIED"
+            states.append(f"{video.get('id')}:{state}")
+        detail = f"Authorized channel: {title}; latest checked video states: " + ", ".join(states[:5])
+        record(results, "YouTube Data API (read-only channel + publication check)",
+               "PASS" if states else "WARN", detail)
     except Exception as exc:
-        record(results, "YouTube Data API (read-only channel lookup)", "ERROR", type(exc).__name__)
+        record(results, "YouTube Data API (read-only channel + publication check)", "ERROR", type(exc).__name__)
 
 
 def check_youtube_analytics(results):
