@@ -95,7 +95,8 @@ def make_thumbnail(title,path):
     im.save(path,quality=92)
 
 def make_video(item, narration, index, image_path, credit):
-    slug=re.sub(r"[^a-z0-9]+","-",item["title"].lower()).strip("-")[:65]
+    # Subject-based names make every MP4 identifiable in Actions artifacts and upload logs.
+    slug=re.sub(r"[^a-z0-9]+","-",item["title"].lower()).strip("-")[:65].strip("-") or "american-history-story"
     base=OUT/f"{MONTH:02d}-{DAY:02d}-{item['year']}-{slug}"
     audio=Path(str(base)+".mp3"); still=Path(str(base)+".jpg"); video=Path(str(base)+".mp4"); thumb=Path(str(base)+"-thumb.jpg")
     # Documentary title card with licensed historical image and clear attribution in description.
