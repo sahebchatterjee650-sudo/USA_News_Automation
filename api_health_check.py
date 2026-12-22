@@ -262,8 +262,10 @@ def check_youtube_data(results):
                 state = "UNLISTED"
             else:
                 state = "UNVERIFIED"
-            states.append(f"{video.get('id')}:{state}")
-        detail = f"Authorized channel: {title}; latest checked video states: " + ", ".join(states[:5])
+            timestamp = publish_at if state == "SCHEDULED" else published_at if state == "PUBLISHED" else ""
+            suffix = f"@{timestamp}" if timestamp else ""
+            states.append(f"{video.get('id')}:{state}{suffix}")
+        detail = f"Authorized channel: {title}; latest checked video states: " + ", ".join(states[:3])
         record(results, "YouTube Data API (read-only channel + publication check)",
                "PASS" if states else "WARN", detail)
     except Exception as exc:
