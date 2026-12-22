@@ -90,6 +90,16 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install requests feedparser google-api-python-client google-auth google-auth-oauthlib
 
+      - name: Build first-party analytics feedback for topic learning
+        if: github.event_name == 'schedule' || inputs.youtube_analytics
+        continue-on-error: true
+        env:
+          YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+          YOUTUBE_ANALYTICS_TOKEN_JSON: ${{ secrets.YOUTUBE_ANALYTICS_TOKEN_JSON }}
+        run: |
+          python -m py_compile analytics_feedback.py growth_learning.py
+          python analytics_feedback.py
+
       - name: Run selected growth modules
         env:
           YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
@@ -101,6 +111,10 @@ jobs:
           RUN_PUBLISHING_ANALYZER: ${{ github.event_name == 'schedule' || inputs.publishing_analyzer }}
           RUN_WEEKLY_REPORT: ${{ github.event_name == 'schedule' || inputs.weekly_report }}
         run: python growth_automation.py
+
+      - name: Convert analytics into cautious topic recommendations
+        if: always()
+        run: python growth_learning.py
 
       - name: Create Metricool review draft (manual opt-in; no auto-publishing)
         if: github.event_name == 'workflow_dispatch' && inputs.metricool_draft
@@ -118,6 +132,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: digitalorbit-growth-reports
-          path: growth_reports/
+          path: |\n            growth_reports/\n            longform_output/analytics_feedback.json\n            longform_output/analytics_feedback.md
           if-no-files-found: warn
           retention-days: 30
