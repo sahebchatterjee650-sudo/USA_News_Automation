@@ -72,7 +72,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     path.write_text(content,encoding="utf-8-sig")
 
 def render(master,script,index,slug,title):
-    audio=SHORTS/f"{slug}_{index}.mp3"; ass=SHORTS/f"{slug}_{index}.ass"; video=SHORTS/f"{slug}_{index}.mp4"
+    # Keep each Short's MP4 filename tied to its actual story/title, not a generic number.
+    safe_slug=re.sub(r"[^a-z0-9]+","-",str(slug).lower()).strip("-")[:65].strip("-") or "digital-orbit-story"
+    audio=SHORTS/f"{safe_slug}-short-{index}.mp3"; ass=SHORTS/f"{safe_slug}-short-{index}.ass"; video=SHORTS/f"{safe_slug}-short-{index}.mp4"
     asyncio.run(edge_tts.Communicate(script,"en-US-AndrewNeural",rate="-10%").save(str(audio)))
     if not audio.exists() or audio.stat().st_size<3000: raise RuntimeError("Shorts narration audio missing")
     probe=subprocess.run(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(audio)],capture_output=True,text=True,check=True,timeout=30)
