@@ -66,6 +66,24 @@ def check_gemini(results):
             record(results, f"Gemini catalogue ({name})", "ERROR", type(exc).__name__)
 
 
+def check_deepseek(results):
+    """Read-only DeepSeek model-catalogue check; never sends billable inference."""
+    key = os.getenv("DEEPSEEK_API_KEY", "").strip()
+    if not key:
+        record(results, "DeepSeek API", "NOT_CONFIGURED", "DEEPSEEK_API_KEY was not passed.")
+        return
+    try:
+        payload = request_json("https://api.deepseek.com/models", headers={"Authorization": f"Bearer {key}"})
+        models = [m.get("id", "") for m in payload.get("data", []) if isinstance(m, dict)]
+        preferred = os.getenv("DEEPSEEK_MODEL", "deepseek-chat").strip()
+        record(results, "DeepSeek model catalogue", "PASS" if models else "WARN",
+               f"Authenticated; {len(models)} model(s) listed; configured model {preferred}: {'available' if preferred in models else 'not listed'}. Catalogue-only check; no inference request sent.")
+    except requests.HTTPError as exc:
+        code = getattr(exc.response, "status_code", "HTTP_ERROR")
+        record(results, "DeepSeek model catalogue", f"HTTP_{code}", "DeepSeek model catalogue request rejected; key value was not logged.")
+    except (requests.RequestException, ValueError) as exc:
+        record(results, "DeepSeek model catalogue", "ERROR", type(exc).__name__)
+
 def check_groq(results):
     key = os.getenv("GROQ_API_KEY", "").strip()
     if not key:
@@ -504,6 +522,7 @@ def main():
     results = []
     for name, checker in (
         ("Gemini", check_gemini),
+        ("DeepSeek", check_deepseek),
         ("Groq", check_groq),
         ("Kimi", check_kimi),
         ("image sources", check_image_sources),
