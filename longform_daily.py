@@ -870,29 +870,20 @@ def main():
     log("Official live discovery snapshot:",live_context.get("checked_at_utc","unavailable"),
         "| confirmed live metadata items:",live_context.get("live_video_count",0),
         "| policy: live streams are discovery-only; published assets require separate rights checks")
-    # Try every independently rights-screened provider as a fallback.
-    # A missing NPS key, empty NPS catalogue, or restrictive NPS rights metadata
-    # must never block eligible NASA/DVIDS/CDC/LOC/archive long-form production.
-    # Interview-style titles/descriptions are ranked first inside each source.
-    # NPS is intentionally first so its newly verified published MP4 footage
-    # gets a real production attempt before other providers can fill the daily target.
-    # Every provider remains a fallback if NPS fails narration, relevance, footage,
-    # rights, rendering, QC, or SEO gates.
+    # Produce one independent long-form video from each requested official source.
+    # Never substitute another provider for a failed source: keep the daily report
+    # explicit about which source did not pass availability, rights, footage or QC.
     source_sets=[
-        ("NPS",get_nps()),("DVIDS",get_dvids()),("NOAA",get_noaa()),("NASA",get_nasa()),
-        ("CDC",get_cdc()),("LOC",get_loc()),
-        ("Internet Archive",get_internet_archive())
+        ("NPS",get_nps()),
+        ("DVIDS",get_dvids()),
+        ("NASA",get_nasa()),
     ]
-    # Rotate the first-choice provider daily so the daily target does not
-    # permanently favor whichever source appears first in this list.
-    rotation_day=datetime.now(timezone.utc).date().toordinal() % len(source_sets)
-    source_sets=source_sets[rotation_day:]+source_sets[:rotation_day]
-    log("Daily source rotation:",[name for name,_ in source_sets])
-    # Hard cap the production target at two long-form videos per daily run.
+    log("Daily required source order:",[name for name,_ in source_sets])
+    # One output per source; the workflow sets this to three.
     try:
-        daily_target = max(1, min(2, int(os.getenv("LONGFORM_DAILY_TARGET", "2"))))
+        daily_target = max(1, min(3, int(os.getenv("LONGFORM_DAILY_TARGET", "3"))))
     except (TypeError, ValueError):
-        daily_target = 2
+        daily_target = 3
     results=[]
     attempted_sources=[]
     source_diagnostics={}
@@ -931,7 +922,7 @@ def main():
         "daily_target":daily_target,
         "attempted_sources":attempted_sources,
         "source_diagnostics":source_diagnostics,
-        "target":"Up to two long-form videos. DVIDS, NOAA, NASA, NPS, CDC, LOC and Internet Archive are tried in sequence; a source failure never blocks later providers. Interview-style assets are preferred when available. Rights and SEO gates may safely skip individual assets."
+        "target":"Up to three long-form videos per daily run: one each from NPS, DVIDS and NASA. Each source is independently rights-screened; a source that fails availability, rights, footage, narration, QC or SEO is skipped rather than replaced by another provider."
     }
     (OUT/"daily_report.json").write_text(json.dumps(report,indent=2))
     log("Finished:",len(results),"of",daily_target,"target videos. No source is forced through rights or SEO gates.")
