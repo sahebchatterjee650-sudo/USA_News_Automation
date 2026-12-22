@@ -641,16 +641,21 @@ def upload_long_video(video_path, headline, description, source_url="", category
         youtube, seo_title, path, body, chunksize=8 * 1024 * 1024
     )
     if upload_state == "already_exists":
-        return {
+        publication = get_video_publication_state(youtube, video_id)
+        result = {
             "video_id": video_id,
             "url": f"https://www.youtube.com/watch?v={video_id}",
             "already_exists": True,
             "thumbnail": "unchanged",
+            **publication,
         }
+        print("YOUTUBE EXISTING LONG-FORM STATE VERIFIED:", json.dumps(result))
+        return result
 
     thumbnail_result = _attach_thumbnail_with_retries(
         youtube, video_id, thumb, keep_private_on_failure=True
     )
+    publication = get_video_publication_state(youtube, video_id)
     result = {
         "video_id": video_id,
         "url": f"https://www.youtube.com/watch?v={video_id}",
@@ -658,6 +663,7 @@ def upload_long_video(video_path, headline, description, source_url="", category
         "thumbnail": thumbnail_result,
         "already_exists": False,
         "recovered_after_ambiguous_insert": upload_state == "recovered",
+        **publication,
     }
     print("YOUTUBE LONG-FORM SCHEDULED:", json.dumps(result))
     return result
