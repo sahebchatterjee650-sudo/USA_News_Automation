@@ -643,13 +643,15 @@ def align_footage_to_narration(clips,assets,narration):
 
 def render(source,item,clips,narration):
     """Render a narrated long-form video with burned-in captions; fail closed if voiceover fails."""
-    slug=re.sub(r"[^a-z0-9]+","_",item["title"].lower())[:50].strip("_")
-    audio=OUT/f"{source}_{slug}.mp3"; final=OUT/f"{slug}.mp4"
+    # Every deliverable is named from its actual subject, with source prefix to avoid collisions.
+    slug=re.sub(r"[^a-z0-9]+","-",item["title"].lower()).strip("-")[:65].strip("-") or "documentary"
+    subject_slug=f"{source.lower()}-{slug}"
+    audio=OUT/f"{subject_slug}.mp3"; final=OUT/f"{subject_slug}.mp4"
     parts=[]; total=0.0
     for i,clip in enumerate(clips):
         seconds=duration(clip)
         if seconds<=0: continue
-        part=OUT/f"{source}_{slug}_part{i}.mp4"
+        part=OUT/f"{subject_slug}-footage-part-{i+1}.mp4"
         # Preserve authentic source footage. Avoid synthetic camera movement,
         # aggressive color grading, fake depth, or AI-like visual effects.
         # Only standardize delivery format and apply a restrained natural finish.
@@ -662,7 +664,7 @@ def render(source,item,clips,narration):
         subprocess.run(["ffmpeg","-y","-i",str(clip),"-vf",visual_filter,"-an","-c:v","libx264","-preset","veryfast","-crf","22","-pix_fmt","yuv420p",str(part)],check=True,capture_output=True,timeout=900)
         parts.append(part); total+=seconds
     if not parts or total<=0: raise RuntimeError("No valid footage duration available.")
-    concat=OUT/f"{source}_{slug}_concat.txt"
+    concat=OUT/f"{subject_slug}-concat.txt"
     concat.write_text("\n".join("file '"+p.resolve().as_posix()+"'" for p in parts)+"\n",encoding="utf-8")
     base=["ffmpeg","-y","-f","concat","-safe","0","-i",str(concat)]
     if not narration or len(narration.split()) < 450:
