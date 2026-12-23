@@ -94,6 +94,8 @@ Dialogue: 0,0:00:00.00,0:00:07.00,Default,,0,0,0,,{\\an5\\pos(540,1510)}DIGITAL 
         self.assertTrue(set(IMPLEMENTED_VIDEO_SOURCES).isdisjoint(PENDING_VIDEO_SOURCES))
         self.assertTrue(set(IMPLEMENTED_STILL_VISUAL_SOURCES).isdisjoint(IMPLEMENTED_VIDEO_SOURCES))
         self.assertTrue(set(IMPLEMENTED_STILL_VISUAL_SOURCES).issubset(set(APPROVED_VIDEO_SOURCES)))
+        self.assertTrue({"NASA", "NPS", "DVIDS", "NOAA", "Library of Congress",
+                         "USGS", "NARA", "EPA", "NSF"}.issubset(set(IMPLEMENTED_VIDEO_SOURCES)))
 
 if __name__=="__main__":
     unittest.main(verbosity=2)
