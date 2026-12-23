@@ -76,5 +76,21 @@ Dialogue: 0,0:00:00.00,0:00:07.00,Default,,0,0,0,,{\\an5\\pos(540,1510)}DIGITAL 
         self.assertIn("shorts_from_longform.py",workflow)
         self.assertIn("longform_output/shorts/*.mp4",workflow)
 
+    def test_approved_video_source_allowlist(self):
+        from footage_policy import (
+            APPROVED_VIDEO_SOURCES, IMPLEMENTED_VIDEO_SOURCES,
+            PENDING_VIDEO_SOURCES, is_approved_video_source,
+        )
+        self.assertEqual(len(APPROVED_VIDEO_SOURCES), 12)
+        for source in APPROVED_VIDEO_SOURCES:
+            self.assertTrue(is_approved_video_source(source), source)
+        self.assertFalse(is_approved_video_source("Mixkit"))
+        self.assertFalse(is_approved_video_source("CDC"))
+        self.assertEqual(
+            set(IMPLEMENTED_VIDEO_SOURCES) | set(PENDING_VIDEO_SOURCES),
+            set(APPROVED_VIDEO_SOURCES),
+        )
+        self.assertTrue(set(IMPLEMENTED_VIDEO_SOURCES).isdisjoint(PENDING_VIDEO_SOURCES))
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
