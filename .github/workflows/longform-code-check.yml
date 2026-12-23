@@ -39,7 +39,7 @@ jobs:
           source = Path("longform_daily.py").read_text(encoding="utf-8")
           tree = ast.parse(source)
           functions = {node.name for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
-          required = {"get_dvids", "get_noaa", "get_loc", "rights_check", "fetch_clip", "originality_gate", "create", "main"}
+          required = {"get_dvids", "get_noaa", "get_loc", "get_usgs", "get_nara", "get_epa", "get_nsf", "rights_check", "fetch_clip", "originality_gate", "create", "main"}
           missing = sorted(required - functions)
           if missing:
               raise SystemExit("Missing required production functions: " + ", ".join(missing))
@@ -58,7 +58,7 @@ jobs:
                   if (isinstance(source_name, ast.Constant) and isinstance(source_name.value, str)
                           and isinstance(provider_call, ast.Call) and isinstance(provider_call.func, ast.Name)):
                       source_calls[source_name.value] = provider_call.func.id
-          expected_sources = {"NASA": "get_nasa", "NPS": "get_nps", "DVIDS": "get_dvids", "NOAA": "get_noaa", "Library of Congress": "get_loc"}
+          expected_sources = {"NASA": "get_nasa", "NPS": "get_nps", "DVIDS": "get_dvids", "NOAA": "get_noaa", "Library of Congress": "get_loc", "USGS": "get_usgs", "NARA": "get_nara", "EPA": "get_epa", "NSF": "get_nsf"}
           if source_calls != expected_sources:
               raise SystemExit("Production source registration mismatch: " + repr(source_calls))
           shorts_source = Path("shorts_from_longform.py").read_text(encoding="utf-8")
