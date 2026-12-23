@@ -43,18 +43,21 @@ jobs:
           missing = sorted(required - functions)
           if missing:
               raise SystemExit("Missing required production functions: " + ", ".join(missing))
-          source_calls = {
-              node.args[0].value: node.args[1].func.id
-              for node in ast.walk(tree)
-              if isinstance(node, ast.Call)
-              and isinstance(node.func, ast.Name)
-              and node.func.id == "create"
-              and len(node.args) >= 2
-              and isinstance(node.args[0], ast.Constant)
-              and isinstance(node.args[0].value, str)
-              and isinstance(node.args[1], ast.Call)
-              and isinstance(node.args[1].func, ast.Name)
-          }
+          source_calls = {}
+          for node in ast.walk(tree):
+              if not isinstance(node, ast.Assign):
+                  continue
+              if not any(isinstance(target, ast.Name) and target.id == "source_sets" for target in node.targets):
+                  continue
+              if not isinstance(node.value, (ast.List, ast.Tuple)):
+                  continue
+              for entry in node.value.elts:
+                  if not isinstance(entry, ast.Tuple) or len(entry.elts) != 2:
+                      continue
+                  source_name, provider_call = entry.elts
+                  if (isinstance(source_name, ast.Constant) and isinstance(source_name.value, str)
+                          and isinstance(provider_call, ast.Call) and isinstance(provider_call.func, ast.Name)):
+                      source_calls[source_name.value] = provider_call.func.id
           expected_sources = {"NPS": "get_nps", "DVIDS": "get_dvids", "NASA": "get_nasa"}
           if source_calls != expected_sources:
               raise SystemExit("Production source registration mismatch: " + repr(source_calls))
