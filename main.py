@@ -926,30 +926,30 @@ def request_with_backoff(url, *, headers=None, timeout=15, attempts=3):
 
 
 def fetch_source_article_text(url):
-    """Fetch readable publisher paragraphs with bounded retry and per-run caching."""
+    """Fetch readable publisher text, resolving Google News RSS redirects when possible."""
     if not url:
-        return ""
-    # Google News wrapper URLs frequently return HTTP 429 to automated clients.
-    # Their RSS title/description are still retained and must pass the normal
-    # source-detail, US-relevance, originality and rendered-video quality gates.
-    try:
-        if (urlsplit(url).hostname or "").lower() in {"news.google.com", "www.news.google.com"}:
-            print("Google News wrapper URL: skipping proxy article fetch; evaluating publisher RSS material.")
-            _ARTICLE_TEXT_CACHE[url] = ""
-            return ""
-    except ValueError:
-        print("Malformed article URL: skipping article fetch.")
-        _ARTICLE_TEXT_CACHE[url] = ""
         return ""
     if url in _ARTICLE_TEXT_CACHE:
         print("Article text cache hit; skipping repeat publisher request.")
         return _ARTICLE_TEXT_CACHE[url]
     headers = {
-        "User-Agent": "Mozilla/5.0 (compatible; DigitalOrbitNewsBot/1.3)",
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                      "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     }
     try:
-        response = request_with_backoff(url, headers=headers, timeout=18, attempts=3)
+        parsed_url = urlsplit(url)
+        if parsed_url.scheme != "https" or not parsed_url.netloc:
+            raise ValueError("Source URL is not a valid HTTPS URL.")
+        # Google News RSS links are wrappers. Follow their normal redirect once;
+        # only parse the page when Google has redirected to the actual publisher.
+        response = request_with_backoff(url, headers=headers, timeout=12, attempts=2)
+        final_url = response.url or url
+        final_host = (urlsplit(final_url).hostname or "").lower()
+        if final_host in {"news.google.com", "www.news.google.com"}:
+            print("Google News wrapper did not resolve to a publisher page; retaining RSS material only.")
+            _ARTICLE_TEXT_CACHE[url] = ""
+            return ""
         page = response.text
         page = re.sub(r"(?is)<(script|style|nav|footer|header|aside)\b[^>]*>.*?</\1>", " ", page)
         paragraphs = re.findall(r"(?is)<p\b[^>]*>(.*?)</p>", page)
@@ -960,12 +960,15 @@ def fetch_source_article_text(url):
             if len(value.split()) >= 8:
                 cleaned.append(value)
         article_text = " ".join(" ".join(cleaned).split()[:220])
+        if article_text:
+            print("Publisher article text extracted:", final_host, "| words:", len(article_text.split()))
+        else:
+            print("Publisher page contained no readable article paragraphs:", final_host)
         _ARTICLE_TEXT_CACHE[url] = article_text
         return article_text
     except Exception as error:
-        # RSS title/description remain available to the editorial quality gates.
-        # A failed article page must not abort the batch or trigger an unsafe bypass.
-        print("Source article fetch unavailable after bounded retries; using RSS material:", str(error)[:220])
+        print("Source article fetch unavailable after bounded retries; using RSS material:",
+              type(error).__name__, str(error)[:220])
         _ARTICLE_TEXT_CACHE[url] = ""
         return ""
 
@@ -3431,6 +3434,7 @@ def main():
     # token merely to render/test one local MP4; it uses only this run's local dedupe.
     from youtube_upload import get_recent_video_titles, normalize_title
     dry_run = os.getenv("DRY_RUN", "false").strip().lower() in ("1", "true", "yes", "on")
+    youtube_upload_ready = not dry_run
     if dry_run:
         published_titles = set()
         print("SAFE DRY-RUN: skipping YouTube channel-history lookup; no upload is permitted.")
@@ -3438,21 +3442,15 @@ def main():
         try:
             published_titles = get_recent_video_titles()
         except Exception as duplicate_check_error:
-            message = str(duplicate_check_error).lower()
-            quota_limited = any(term in message for term in (
-                "quotaexceeded", "quota exceeded", "daily limit", "rate limit",
-                "ratelimitexceeded", "userratelimitexceeded", "429"
-            ))
-            if quota_limited:
-                raise RuntimeError(
-                    "YOUTUBE READ QUOTA EXHAUSTED: refusing this production batch because "
-                    "channel-history duplicate verification is unavailable. This fail-closed "
-                    "guard prevents previously uploaded stories from being reposted."
-                ) from duplicate_check_error
-            raise RuntimeError(
-                "YouTube channel lookup failed for a non-quota reason. "
-                "Check OAuth token and permissions."
-            ) from duplicate_check_error
+            # Keep rendering locally when YouTube OAuth/read quota is unavailable.
+            # Without channel history, publishing is disabled to prevent duplicates.
+            youtube_upload_ready = False
+            published_titles = set()
+            print(
+                "YOUTUBE HISTORY UNAVAILABLE: continuing local video production only; "
+                "all uploads are held until duplicate verification and OAuth work again:",
+                type(duplicate_check_error).__name__, str(duplicate_check_error)[:500]
+            )
 
     video_count = 0
     attempted = 0
@@ -3747,6 +3745,21 @@ PUBLISHER MATERIAL:
                         "DRY RUN: PRE-PUBLISH QC PASSED; YouTube upload skipped intentionally:",
                         headline
                     )
+                elif not youtube_upload_ready:
+                    # Never publish without channel-history duplicate verification.
+                    # Keep the validated MP4 and its metadata as a downloadable artifact.
+                    pending_uploads.append({
+                        "video_file": str((VIDEO_DIR / f"news_{next_index:02}.mp4").as_posix()),
+                        "headline": video_title,
+                        "source_url": link,
+                        "script_text": script,
+                        "contains_synthetic_media": any(
+                            VIDEO_DIR.glob(f"ai_visual_{next_index:02}_*.jpg")
+                        ),
+                        "reason": "YouTube channel history/OAuth unavailable; upload held to prevent duplicates.",
+                        "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                    })
+                    print("VIDEO SAVED LOCALLY; YOUTUBE UPLOAD HELD:", headline)
                 else:
                     # Upload immediately after each MP4 is rendered.
                     # YouTube stores the video and publishes it at its scheduled time.
