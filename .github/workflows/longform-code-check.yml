@@ -43,9 +43,21 @@ jobs:
           missing = sorted(required - functions)
           if missing:
               raise SystemExit("Missing required production functions: " + ", ".join(missing))
-          for token in ('("DVIDS",get_dvids())', '("NOAA",get_noaa())'):
-              if token not in source:
-                  raise SystemExit("Production source registration missing: " + token)
+          source_calls = {
+              node.args[0].value: node.args[1].func.id
+              for node in ast.walk(tree)
+              if isinstance(node, ast.Call)
+              and isinstance(node.func, ast.Name)
+              and node.func.id == "create"
+              and len(node.args) >= 2
+              and isinstance(node.args[0], ast.Constant)
+              and isinstance(node.args[0].value, str)
+              and isinstance(node.args[1], ast.Call)
+              and isinstance(node.args[1].func, ast.Name)
+          }
+          expected_sources = {"NPS": "get_nps", "DVIDS": "get_dvids", "NASA": "get_nasa"}
+          if source_calls != expected_sources:
+              raise SystemExit("Production source registration mismatch: " + repr(source_calls))
           shorts_source = Path("shorts_from_longform.py").read_text(encoding="utf-8")
           shorts_tree = ast.parse(shorts_source)
           shorts_functions = {node.name for node in shorts_tree.body if isinstance(node, ast.FunctionDef)}
