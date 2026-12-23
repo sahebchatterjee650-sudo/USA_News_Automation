@@ -18,7 +18,26 @@ MAX_VIDEOS=max(1,min(8,int(os.getenv("ON_THIS_DAY_MAX_VIDEOS","5"))))
 W,H=1080,1920
 
 def get_json(url, params=None):
-    r=SESSION.get(url,params=params,timeout=30); r.raise_for_status(); return r.json()
+    """Fetch Wikimedia JSON with bounded backoff for transient 429/5xx responses."""
+    last_error=None
+    for attempt,delay in enumerate((0,2,5,10)):
+        if delay:
+            import time
+            time.sleep(delay)
+        try:
+            response=SESSION.get(url,params=params,timeout=30)
+            if response.status_code==429 or 500<=response.status_code<600:
+                last_error=requests.HTTPError(
+                    f"Wikimedia temporary HTTP {response.status_code}",response=response)
+                continue
+            response.raise_for_status()
+            return response.json()
+        except requests.RequestException as exc:
+            last_error=exc
+            status=exc.response.status_code if getattr(exc,"response",None) is not None else None
+            if status is not None and status not in (429,) and not 500<=status<600:
+                raise
+    raise RuntimeError(f"Wikimedia API unavailable after bounded retries: {last_error}")
 
 def on_this_day():
     url=f"https://api.wikimedia.org/feed/v1/wikipedia/en/onthisday/all/{MONTH:02d}/{DAY:02d}"
@@ -32,7 +51,11 @@ def on_this_day():
             page=pages[0]
             title=page.get("title","").strip()
             if not title: continue
-            summary=get_json("https://en.wikipedia.org/api/rest_v1/page/summary/"+requests.utils.quote(title,safe=""))
+            try:
+                summary=get_json("https://en.wikipedia.org/api/rest_v1/page/summary/"+requests.utils.quote(title,safe=""))
+            except Exception as exc:
+                print("WIKIPEDIA SUMMARY SKIPPED:",title,type(exc).__name__,str(exc)[:180])
+                continue
             extract=summary.get("extract","")
             if len(extract)<180: continue
             # Keep candidates explicitly tied to the United States; avoid broad world-history filler.
