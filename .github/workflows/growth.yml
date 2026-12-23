@@ -63,6 +63,14 @@ on:
   schedule:
     - cron: "0 14 * * *"
       # Daily growth and analytics report; GitHub schedule uses UTC.
+  push:
+    branches: [main]
+    paths:
+      - "growth_automation.py"
+      - "growth_learning.py"
+      - "analytics_feedback.py"
+      - "metricool_draft.py"
+      - ".github/workflows/growth.yml"
 
 permissions:
   contents: read
@@ -91,7 +99,7 @@ jobs:
           python -m pip install requests feedparser google-api-python-client google-auth google-auth-oauthlib
 
       - name: Build first-party analytics feedback for topic learning
-        if: github.event_name == 'schedule' || inputs.youtube_analytics
+        if: github.event_name != 'workflow_dispatch' || inputs.youtube_analytics
         continue-on-error: true
         env:
           YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
@@ -104,12 +112,12 @@ jobs:
         env:
           YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
           YOUTUBE_ANALYTICS_TOKEN_JSON: ${{ secrets.YOUTUBE_ANALYTICS_TOKEN_JSON }}
-          RUN_SMART_ENGAGEMENT: ${{ github.event_name == 'schedule' || inputs.smart_engagement }}
-          RUN_YOUTUBE_ANALYTICS: ${{ github.event_name == 'schedule' || inputs.youtube_analytics }}
-          RUN_VIRAL_CONTENT: ${{ github.event_name == 'schedule' || inputs.viral_content }}
-          RUN_COMMUNITY_POSTS: ${{ github.event_name == 'schedule' || inputs.community_posts }}
-          RUN_PUBLISHING_ANALYZER: ${{ github.event_name == 'schedule' || inputs.publishing_analyzer }}
-          RUN_WEEKLY_REPORT: ${{ github.event_name == 'schedule' || inputs.weekly_report }}
+          RUN_SMART_ENGAGEMENT: ${{ github.event_name != 'workflow_dispatch' || inputs.smart_engagement }}
+          RUN_YOUTUBE_ANALYTICS: ${{ github.event_name != 'workflow_dispatch' || inputs.youtube_analytics }}
+          RUN_VIRAL_CONTENT: ${{ github.event_name != 'workflow_dispatch' || inputs.viral_content }}
+          RUN_COMMUNITY_POSTS: ${{ github.event_name != 'workflow_dispatch' || inputs.community_posts }}
+          RUN_PUBLISHING_ANALYZER: ${{ github.event_name != 'workflow_dispatch' || inputs.publishing_analyzer }}
+          RUN_WEEKLY_REPORT: ${{ github.event_name != 'workflow_dispatch' || inputs.weekly_report }}
         run: python growth_automation.py
 
       - name: Convert analytics into cautious topic recommendations
