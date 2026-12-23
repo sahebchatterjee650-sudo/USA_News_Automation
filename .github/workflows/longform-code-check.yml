@@ -58,7 +58,7 @@ jobs:
                   if (isinstance(source_name, ast.Constant) and isinstance(source_name.value, str)
                           and isinstance(provider_call, ast.Call) and isinstance(provider_call.func, ast.Name)):
                       source_calls[source_name.value] = provider_call.func.id
-          expected_sources = {"NPS": "get_nps", "DVIDS": "get_dvids", "NASA": "get_nasa"}
+          expected_sources = {"NASA": "get_nasa", "NPS": "get_nps", "DVIDS": "get_dvids", "NOAA": "get_noaa"}
           if source_calls != expected_sources:
               raise SystemExit("Production source registration mismatch: " + repr(source_calls))
           shorts_source = Path("shorts_from_longform.py").read_text(encoding="utf-8")
