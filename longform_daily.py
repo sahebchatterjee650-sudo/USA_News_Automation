@@ -2,6 +2,7 @@ import os, re, json, time, asyncio, subprocess
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 import requests, edge_tts
+from footage_policy import is_approved_video_source
 
 OUT=Path("longform_output"); OUT.mkdir(exist_ok=True)
 NASA="https://images-api.nasa.gov"; DVIDS="https://api.dvidshub.net"
@@ -921,10 +922,12 @@ def main():
     # Never substitute another provider for a failed source: keep the daily report
     # explicit about which source did not pass availability, rights, footage or QC.
     source_sets=[
+        ("NASA",get_nasa()),
         ("NPS",get_nps()),
         ("DVIDS",get_dvids()),
-        ("NASA",get_nasa()),
+        ("NOAA",get_noaa()),
     ]
+    source_sets=[(name,items) for name,items in source_sets if is_approved_video_source(name)]
     log("Daily required source order:",[name for name,_ in source_sets])
     # One output per source; the workflow sets this to three.
     try:
