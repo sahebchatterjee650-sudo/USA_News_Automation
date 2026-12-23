@@ -11,7 +11,7 @@ APPROVED_VIDEO_SOURCES = (
 )
 
 # Confirmed video-retrieval paths in the current production repository.
-IMPLEMENTED_VIDEO_SOURCES = ("NASA", "NPS", "DVIDS", "Pexels", "NOAA")
+IMPLEMENTED_VIDEO_SOURCES = ("NASA", "NPS", "DVIDS", "Pexels", "NOAA", "Library of Congress")
 
 # These providers currently supply still visuals, not verified video retrieval.
 IMPLEMENTED_STILL_VISUAL_SOURCES = ("Pixabay", "Smithsonian")
