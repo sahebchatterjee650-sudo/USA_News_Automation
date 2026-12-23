@@ -46,8 +46,8 @@ jobs:
           UTC_HOUR=$(date -u +%H)
           echo "RUN_BATCH=true" >> "$GITHUB_ENV"
           echo "BATCH_NUMBER=$UTC_HOUR" >> "$GITHUB_ENV"
-          echo "MAX_STORIES=1" >> "$GITHUB_ENV"
-          echo "MAX_ATTEMPTS=30" >> "$GITHUB_ENV"
+          echo "MAX_STORIES=2" >> "$GITHUB_ENV"
+          echo "MAX_ATTEMPTS=60" >> "$GITHUB_ENV"
           echo "BREAKING_NEWS_MODE=false" >> "$GITHUB_ENV"
           echo "PYTHONUNBUFFERED=1" >> "$GITHUB_ENV"
           echo "DIGITAL ORBIT GLOBAL NEWSROOM — UTC hour $UTC_HOUR"
