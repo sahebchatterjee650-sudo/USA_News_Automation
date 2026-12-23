@@ -79,7 +79,8 @@ Dialogue: 0,0:00:00.00,0:00:07.00,Default,,0,0,0,,{\\an5\\pos(540,1510)}DIGITAL 
     def test_approved_video_source_allowlist(self):
         from footage_policy import (
             APPROVED_VIDEO_SOURCES, IMPLEMENTED_VIDEO_SOURCES,
-            PENDING_VIDEO_SOURCES, is_approved_video_source,
+            IMPLEMENTED_STILL_VISUAL_SOURCES, PENDING_VIDEO_SOURCES,
+            is_approved_video_source,
         )
         self.assertEqual(len(APPROVED_VIDEO_SOURCES), 12)
         for source in APPROVED_VIDEO_SOURCES:
@@ -91,6 +92,8 @@ Dialogue: 0,0:00:00.00,0:00:07.00,Default,,0,0,0,,{\\an5\\pos(540,1510)}DIGITAL 
             set(APPROVED_VIDEO_SOURCES),
         )
         self.assertTrue(set(IMPLEMENTED_VIDEO_SOURCES).isdisjoint(PENDING_VIDEO_SOURCES))
+        self.assertTrue(set(IMPLEMENTED_STILL_VISUAL_SOURCES).isdisjoint(IMPLEMENTED_VIDEO_SOURCES))
+        self.assertTrue(set(IMPLEMENTED_STILL_VISUAL_SOURCES).issubset(set(APPROVED_VIDEO_SOURCES)))
 
 if __name__=="__main__":
     unittest.main(verbosity=2)
