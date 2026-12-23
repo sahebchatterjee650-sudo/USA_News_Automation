@@ -380,6 +380,210 @@ def get_nps():
         "missing credit",missing_credit,"eligible candidates",len(out))
     return out
 
+
+def _nested_values(obj, keys):
+    """Collect scalar metadata values for selected field names from nested API JSON."""
+    found=[]
+    if isinstance(obj,dict):
+        for key,value in obj.items():
+            if str(key).casefold() in keys and isinstance(value,(str,int,float)):
+                found.append(clean(value))
+            found.extend(_nested_values(value,keys))
+    elif isinstance(obj,list):
+        for value in obj:
+            found.extend(_nested_values(value,keys))
+    return [x for x in found if x]
+
+def _mp4_candidates(obj, allowed_hosts):
+    """Find direct HTTPS MP4 links in official API records, never infer a file URL."""
+    found=[]
+    for node in _walk_media(obj):
+        for key,value in node.items():
+            if not isinstance(value,str) or not value.startswith("https://"):
+                continue
+            parsed=requests.utils.urlparse(value)
+            if parsed.hostname not in allowed_hosts:
+                continue
+            if re.search(r"\\.mp4(?:$|\\?)",value,re.I):
+                found.append(value)
+    return list(dict.fromkeys(found))
+
+def get_usgs():
+    """Search USGS ScienceBase for direct MP4s with item-level public-domain rights."""
+    out=[]; seen=set()
+    queries=("USGS volcano monitoring video","USGS earthquake science video",
+             "USGS wildlife research video","USGS water science video",
+             "USGS wildfire science video")
+    for query in queries:
+        try:
+            response=requests.get("https://www.sciencebase.gov/catalog/items",
+                params={"q":query,"format":"json","max":50,"limit":50},
+                headers={"User-Agent":UA,"Accept":"application/json"},timeout=30)
+            response.raise_for_status()
+            payload=response.json()
+            rows=payload.get("items") or payload.get("results") or []
+            for record in rows:
+                if not isinstance(record,dict): continue
+                urls=_mp4_candidates(record,{"www.sciencebase.gov","sciencebase.gov","www.usgs.gov","usgs.gov"})
+                rights=" | ".join(_nested_values(record,{"rights","license","licence","usage","accessconstraints","useconstraints"}))
+                title=clean(record.get("title"))
+                if not title or not urls or not re.search(r"public domain|united states government work|u\\.?s\\.? government work",rights,re.I):
+                    continue
+                if re.search(r"copyright|permission required|used with permission|all rights reserved|non.?commercial|third.party",rights,re.I):
+                    continue
+                description=clean(record.get("summary") or record.get("body") or record.get("citation") or title)
+                item_id=str(record.get("id") or record.get("itemId") or urls[0])
+                for direct in urls:
+                    if direct in seen: continue
+                    seen.add(direct)
+                    out.append({"source":"USGS","id":item_id,"title":title,
+                        "description":description[:4000],
+                        "url":"https://www.sciencebase.gov/catalog/item/"+item_id,
+                        "direct_url":direct,"date":clean(record.get("datePublished") or record.get("dateCreated")),
+                        "credit":"U.S. Geological Survey","rights_note":rights})
+        except Exception as e:
+            log("USGS ScienceBase search:",query,type(e).__name__,str(e)[:150])
+    log("USGS ScienceBase eligible MP4 assets",len(out))
+    return out
+
+def get_nara():
+    """Search NARA Catalog only when its issued API key is configured; fail closed on rights."""
+    key=os.getenv("NARA_API_KEY","").strip()
+    if not key:
+        log("NARA_API_KEY missing; NARA video search skipped. Request a read-only key from Catalog_API@nara.gov.")
+        return []
+    out=[]; seen=set()
+    queries=('"United States" AND moving images','NASA AND moving images','presidential address AND moving images')
+    for query in queries:
+        try:
+            response=requests.get("https://catalog.archives.gov/api/v2/records/search",
+                params={"q":query,"availableOnline":"true","typeOfMaterials":"Moving Images","limit":40},
+                headers={"x-api-key":key,"Accept":"application/json","User-Agent":UA},timeout=35)
+            response.raise_for_status()
+            payload=response.json()
+            hits=((payload.get("body") or {}).get("hits") or {}).get("hits") or []
+            for hit in hits:
+                record=hit.get("_source") or hit
+                urls=_mp4_candidates(record,{"catalog.archives.gov","www.archives.gov","archives.gov","s3.amazonaws.com"})
+                rights=" | ".join(_nested_values(record,{"userestriction","useRestrictions","useRestriction","rights","copyright","copyrightstatus"}))
+                if not urls or not re.search(r"public domain|no known restrictions|unrestricted",rights,re.I):
+                    continue
+                if re.search(r"copyright|permission required|used with permission|restricted|donated material",rights,re.I):
+                    continue
+                title=clean(record.get("title") or record.get("heading") or record.get("naId") or "NARA archival moving image")
+                naid=str(record.get("naId") or record.get("naid") or "")
+                record_url="https://catalog.archives.gov/id/"+naid if naid else "https://catalog.archives.gov/"
+                description=clean(record.get("scopeAndContentNote") or record.get("scopeAndContent") or record.get("description") or title)
+                for direct in urls:
+                    if direct in seen: continue
+                    seen.add(direct)
+                    out.append({"source":"NARA","id":naid or direct,"title":title,
+                        "description":description[:4000],"url":record_url,
+                        "direct_url":direct,"date":clean(record.get("productionDate") or record.get("date")),
+                        "credit":"National Archives and Records Administration","rights_note":rights})
+        except Exception as e:
+            log("NARA Catalog search:",query,type(e).__name__,str(e)[:150])
+    log("NARA Catalog eligible MP4 assets",len(out))
+    return out
+
+def get_epa():
+    """Discover EPA-origin videos distributed through EPA's official DVIDS channel."""
+    key=os.getenv("DVIDS_API_KEY","").strip()
+    if not key:
+        log("DVIDS_API_KEY missing; EPA DVIDS channel search skipped")
+        return []
+    out=[]; seen=set()
+    for query in ("Environmental Protection Agency EPA official video","EPA water air climate press briefing"):
+        try:
+            response=requests.get(DVIDS+"/search",
+                params={"api_key":key,"q":query,"type":"video","max_results":30,
+                        "sort":"publishdate","sortdir":"desc","short_description_length":350},
+                headers={"User-Agent":UA,"Accept":"application/json"},timeout=30)
+            response.raise_for_status()
+            for row in response.json().get("results",[]):
+                aid=str(row.get("id") or "")
+                if not aid.startswith("video:") or aid in seen: continue
+                detail=requests.get(DVIDS+"/asset",params={"api_key":key,"id":aid},
+                    headers={"User-Agent":UA,"Accept":"application/json"},timeout=30)
+                detail.raise_for_status()
+                asset=(detail.json().get("results") or {})
+                if not isinstance(asset,dict): continue
+                unit=clean(asset.get("unit_name") or asset.get("organization") or asset.get("credit"))
+                if not re.search(r"environmental protection agency|\\bEPA\\b",unit,re.I): continue
+                credit=clean(asset.get("credit") or unit)
+                if isinstance(asset.get("credit"),list):
+                    credit="; ".join(clean(x.get("name")) for x in asset["credit"] if isinstance(x,dict) and x.get("name")) or unit
+                rights=" | ".join(clean(asset.get(k)) for k in ("copyright","rights","usage","usage_terms","license") if asset.get(k))
+                if not re.search(r"public domain|u\\.?s\\.? government work|united states government work",rights,re.I):
+                    continue
+                if re.search(r"copyrighted|all rights reserved|used with permission|permission required|third.party",rights,re.I):
+                    continue
+                files=asset.get("files") or []
+                urls=[]
+                for f in files:
+                    if not isinstance(f,dict): continue
+                    u=f.get("src") or f.get("url") or ""
+                    if u.startswith("https://") and re.search(r"\\.mp4(?:$|\\?)",u,re.I):
+                        try: size=int(f.get("size") or 0)
+                        except (TypeError,ValueError): size=0
+                        if not size or size<=MAX_MB*1024*1024: urls.append(u)
+                if not urls: continue
+                direct=urls[0]
+                if direct in seen: continue
+                page_url=asset.get("url") or row.get("url") or ""
+                if not page_url.startswith("https://www.dvidshub.net/"): continue
+                seen.add(direct)
+                out.append({"source":"EPA","id":aid,"title":clean(asset.get("title") or row.get("title")),
+                    "description":clean(asset.get("description") or asset.get("short_description") or row.get("short_description"))[:4000],
+                    "url":page_url,"direct_url":direct,"date":clean(asset.get("date_published") or row.get("date_published")),
+                    "credit":credit,"rights_note":rights})
+        except Exception as e:
+            log("EPA DVIDS search:",type(e).__name__,str(e)[:150])
+    log("EPA official DVIDS eligible MP4 assets",len(out))
+    return out
+
+def get_nsf():
+    """Discover NSF toolkit MP4s, but only accept explicit public-domain/reuse permission."""
+    root="https://www.nsf.gov/news/media-toolkits"
+    out=[]; seen=set()
+    try:
+        response=requests.get(root,headers={"User-Agent":UA},timeout=30)
+        response.raise_for_status()
+        toolkit_urls=set()
+        for node in re.findall(r'href=["\\']([^"\\']+)["\\']',response.text,re.I):
+            absolute=requests.compat.urljoin(root,node)
+            parsed=requests.utils.urlparse(absolute)
+            if parsed.scheme=="https" and parsed.hostname in ("www.nsf.gov","nsf.gov") and "/news/media-toolkits/" in parsed.path:
+                toolkit_urls.add(absolute)
+        for page_url in sorted(toolkit_urls)[:20]:
+            try:
+                page=requests.get(page_url,headers={"User-Agent":UA},timeout=25)
+                page.raise_for_status()
+                html=page.text
+                plain=clean(re.sub(r"<script[^>]*>.*?</script>|<style[^>]*>.*?</style>"," ",html,flags=re.I|re.S))
+                rights=" ".join(re.findall(r".{0,120}(?:public domain|permission granted|licensed for reuse|creative commons|cc0).{0,160}",plain,re.I))
+                if not rights or not re.search(r"public domain|permission granted|licensed for reuse|creative commons|cc0",rights,re.I):
+                    continue
+                if re.search(r"non.?commercial|no derivatives|all rights reserved|permission required",rights,re.I):
+                    continue
+                for raw in re.findall(r'href=["\\']([^"\\']+\\.mp4(?:\\?[^"\\']*)?)["\\']',html,re.I):
+                    direct=requests.compat.urljoin(page_url,raw)
+                    parsed=requests.utils.urlparse(direct)
+                    if parsed.scheme!="https" or parsed.hostname not in ("nsf.gov","www.nsf.gov","nsf-gov-resources.nsf.gov"):
+                        continue
+                    if direct in seen: continue
+                    seen.add(direct)
+                    title=clean(re.sub(r"<[^>]+>"," ",html[max(0,html.find(raw)-500):html.find(raw)+len(raw)+200]))
+                    out.append({"source":"NSF","id":direct,"title":title[:240] or "NSF video",
+                        "description":plain[:4000],"url":page_url,"direct_url":direct,
+                        "date":"","credit":"U.S. National Science Foundation","rights_note":rights})
+            except Exception as e:
+                log("NSF toolkit page skipped",page_url,type(e).__name__)
+    except Exception as e:
+        log("NSF toolkit discovery:",type(e).__name__,str(e)[:150])
+    log("NSF explicitly cleared toolkit MP4 assets",len(out))
+    return out
+
 def get_loc():
     """Library of Congress API; only accept direct MP4 assets with explicit reuse rights."""
     out=[]; seen=set()
