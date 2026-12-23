@@ -3064,7 +3064,7 @@ def make_video(headline, script, index, news_image=None, summary=""):
     ass = filter_path(ass_path)
     dvids_clip = DVIDS_VIDEO_CLIPS.get(index)
     pexels_clip = None
-    mixkit_clip = select_mixkit_footage(headline, summary, index)
+    mixkit_clip = None  # Mixkit is outside the approved 12-source policy; disabled.
     try:
         from news_quality_gate import classify_category
         if classify_category(headline) == "SPORTS" and not (dvids_clip and Path(dvids_clip).exists()):
