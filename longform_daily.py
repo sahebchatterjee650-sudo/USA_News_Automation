@@ -563,6 +563,7 @@ def get_nsf():
                 plain=clean(re.sub(r"<script[^>]*>.*?</script>|<style[^>]*>.*?</style>"," ",html,flags=re.I|re.S))
                 rights=" ".join(re.findall(r".{0,120}(?:public domain|creative commons|cc0).{0,160}",plain,re.I))
                 # NSF visual-media reuse is case-by-case; require a public-domain or CC statement on the asset page.
+                if not rights or not re.search(r"public domain|creative commons|cc0",rights,re.I):
                     continue
                 if re.search(r"non.?commercial|no derivatives|all rights reserved|permission required",rights,re.I):
                     continue
