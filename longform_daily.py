@@ -725,6 +725,30 @@ def rights_check(item):
         if not item.get("credit") or not re.search(r"public domain",item.get("rights_note",""),re.I):
             log("CDC","rights gate: explicit public-domain statement and CDC credit required")
             return False
+    if item.get("source")=="USGS":
+        rights=item.get("rights_note","")
+        if (not item.get("credit") or not re.search(r"public domain|united states government work|u.?s.? government work",rights,re.I)
+                or not item.get("direct_url","").startswith("https://")):
+            log("USGS","rights gate: direct official MP4, credit and explicit public-domain rights required")
+            return False
+    if item.get("source")=="NARA":
+        rights=item.get("rights_note","")
+        if (not item.get("credit") or not re.search(r"public domain|no known restrictions|unrestricted",rights,re.I)
+                or not item.get("direct_url","").startswith("https://")):
+            log("NARA","rights gate: record-level unrestricted/public-domain rights and credit required")
+            return False
+    if item.get("source")=="EPA":
+        rights=item.get("rights_note","")
+        if (not item.get("credit") or not re.search(r"public domain|u.?s.? government work|united states government work",rights,re.I)
+                or not item.get("url","").startswith("https://www.dvidshub.net/")):
+            log("EPA","rights gate: official EPA-origin DVIDS asset with explicit government-use rights required")
+            return False
+    if item.get("source")=="NSF":
+        rights=item.get("rights_note","")
+        if (not item.get("credit") or not re.search(r"public domain|permission granted|licensed for reuse|creative commons|cc0",rights,re.I)
+                or not item.get("direct_url","").startswith("https://")):
+            log("NSF","rights gate: explicit asset-level public-domain or reuse permission required")
+            return False
     if item.get("source")=="DVIDS":
         rights=item.get("rights_note","")
         if not item.get("credit"):
@@ -747,7 +771,7 @@ def rights_check(item):
                 (explicit or (basis.startswith("NPS-produced credit") and nps_credit)) and not blocked):
             log("NPS","rights gate: official NPS MP4, attribution, qualifying rights basis and no restriction required")
             return False
-    if item.get("source")=="LOC" and not (
+    if item.get("source")=="Library of Congress" and not (
         item.get("credit") and
         re.search(r"public domain|no known restrictions|cc0|creative commons.*(by|zero)",item.get("rights_note",""),re.I)):
         log(item.get("source"),"rights gate: asset-specific reuse rights and credit not verified; skipped")
@@ -1131,6 +1155,10 @@ def main():
         ("DVIDS",get_dvids()),
         ("NOAA",get_noaa()),
         ("Library of Congress",get_loc()),
+        ("USGS",get_usgs()),
+        ("NARA",get_nara()),
+        ("EPA",get_epa()),
+        ("NSF",get_nsf()),
     ]
     source_sets=[(name,items) for name,items in source_sets if is_approved_video_source(name)]
     log("Daily required source order:",[name for name,_ in source_sets])
