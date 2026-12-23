@@ -32,12 +32,14 @@ jobs:
         env:
           DVIDS_API_KEY: ${{ secrets.DVIDS_API_KEY }}
           NPS_API_KEY: ${{ secrets.NPS_API_KEY }}
+          NARA_API_KEY: ${{ secrets.NARA_API_KEY }}
           PYTHONUNBUFFERED: "1"
         run: |
           python - <<'PY'
           import os
           import requests
-          from longform_daily import get_dvids, get_noaa, get_nps, get_loc, get_internet_archive, rights_check
+          from longform_daily import (get_dvids, get_noaa, get_nps, get_loc, get_internet_archive,
+                                      get_usgs, get_nara, get_epa, get_nsf, rights_check)
 
           if not os.getenv("DVIDS_API_KEY", "").strip():
               raise SystemExit("DVIDS_API_KEY is missing from repository secrets.")
@@ -99,6 +101,18 @@ jobs:
           dvids_approved = [item for item in dvids_items
                             if len(item.get("description", "").split()) > 25 and rights_check(item)]
           probe_mp4("DVIDS", dvids_approved)
+          # Additional official sources are optional at preflight time: absent
+          # keys or absent rights-cleared files are reported, never fabricated.
+          for source_name, fetch in (("USGS", get_usgs), ("NARA", get_nara),
+                                    ("EPA", get_epa), ("NSF", get_nsf)):
+              items = fetch()
+              approved = [item for item in items
+                          if len(item.get("description", "").split()) > 25 and rights_check(item)]
+              print(f"{source_name}: discovered={len(items)}, rights-approved={len(approved)}", flush=True)
+              if approved:
+                  probe_mp4(source_name, approved)
+              else:
+                  print(f"{source_name} LIVE FOOTAGE TEST: NOT VERIFIED | no eligible direct MP4 candidate.", flush=True)
 
           noaa_items = get_noaa()
           noaa_approved = [item for item in noaa_items
@@ -112,7 +126,7 @@ jobs:
 
           summary = "\n".join(["## Official video source preflight", "",
                                *report, "",
-                               "This check queries official catalogues, validates rights metadata, and reads only the first small byte range of one DVIDS MP4, one NOAA Ocean Exploration MP4, one NPS MP4, and eligible Library of Congress and Internet Archive MP4s when available. It does not render or upload videos. It does not render or upload videos."])
+                               "This check queries official catalogues, validates asset-level rights metadata, and reads only a small byte range from eligible direct MP4 assets. It does not render or upload videos."])
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
               handle.write(summary + "\n")
           PY
