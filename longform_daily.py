@@ -399,7 +399,7 @@ def get_loc():
                 if not title or not url or url in seen: continue
                 if not re.search(r"public domain|no known restrictions|cc0|creative commons.*(by|zero)",rights,re.I): continue
                 seen.add(url)
-                out.append({"source":"LOC","id":url,"title":title,
+                out.append({"source":"Library of Congress","id":url,"title":title,
                     "description":clean(item.get("description") or title)[:4000],
                     "url":item_url,"direct_url":url,"date":clean(item.get("date")),
                     "credit":"Library of Congress","rights_note":rights})
