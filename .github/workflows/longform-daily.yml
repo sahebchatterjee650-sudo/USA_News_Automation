@@ -2,7 +2,7 @@ name: Digital Orbit Daily Long Videos
 
 on:
   schedule:
-    - cron: "0 1 * * *"
+    - cron: "17 1 * * *"
       timezone: "Etc/UTC"
   workflow_dispatch:
 
