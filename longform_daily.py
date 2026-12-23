@@ -404,7 +404,7 @@ def _mp4_candidates(obj, allowed_hosts):
             parsed=requests.utils.urlparse(value)
             if parsed.hostname not in allowed_hosts:
                 continue
-            if re.search(r"\\.mp4(?:$|\\?)",value,re.I):
+            if ".mp4" in value.lower().split("?")[0]:
                 found.append(value)
     return list(dict.fromkeys(found))
 
@@ -465,7 +465,7 @@ def get_nara():
             for hit in hits:
                 record=hit.get("_source") or hit
                 urls=_mp4_candidates(record,{"catalog.archives.gov","www.archives.gov","archives.gov","s3.amazonaws.com"})
-                rights=" | ".join(_nested_values(record,{"userestriction","useRestrictions","useRestriction","rights","copyright","copyrightstatus"}))
+                rights=" | ".join(_nested_values(record,{"userestriction","userestrictions","userestrictionnote","rights","copyright","copyrightstatus"}))
                 if not urls or not re.search(r"public domain|no known restrictions|unrestricted",rights,re.I):
                     continue
                 if re.search(r"copyright|permission required|used with permission|restricted|donated material",rights,re.I):
@@ -566,7 +566,8 @@ def get_nsf():
                     continue
                 if re.search(r"non.?commercial|no derivatives|all rights reserved|permission required",rights,re.I):
                     continue
-                for raw in re.findall(r'href="([^"]+\.mp4(?:\?[^\"]*)?)"',html,re.I):
+                for raw in re.findall(r'href="([^"]+)"',html,re.I):
+                    if ".mp4" not in raw.lower().split("?")[0]: continue
                     direct=requests.compat.urljoin(page_url,raw)
                     parsed=requests.utils.urlparse(direct)
                     if parsed.scheme!="https" or parsed.hostname not in ("nsf.gov","www.nsf.gov","nsf-gov-resources.nsf.gov"):
