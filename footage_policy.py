@@ -1,6 +1,6 @@
 """Approved visual-source policy for Digital Orbit.
 
-Only sources in this allowlist may supply third-party video or visual assets.
+Only allowlisted providers may supply third-party video or visual assets.
 AI-generated illustrations are a separate, clearly labelled fallback and must
 never be represented as documentary evidence.
 """
@@ -10,9 +10,11 @@ APPROVED_VIDEO_SOURCES = (
     "NOAA", "USGS", "NARA", "Library of Congress", "NSF", "EPA",
 )
 
-IMPLEMENTED_VIDEO_SOURCES = (
-    "NASA", "NPS", "DVIDS", "Pexels", "Pixabay", "Smithsonian", "NOAA",
-)
+# Confirmed video-retrieval paths in the current production repository.
+IMPLEMENTED_VIDEO_SOURCES = ("NASA", "NPS", "DVIDS", "Pexels", "NOAA")
+
+# These providers currently supply still visuals, not verified video retrieval.
+IMPLEMENTED_STILL_VISUAL_SOURCES = ("Pixabay", "Smithsonian")
 
 PENDING_VIDEO_SOURCES = tuple(
     source for source in APPROVED_VIDEO_SOURCES
@@ -29,8 +31,9 @@ def source_status():
     """Return a stable, non-secret inventory for workflow diagnostics."""
     return {
         "approved": list(APPROVED_VIDEO_SOURCES),
-        "implemented": list(IMPLEMENTED_VIDEO_SOURCES),
-        "pending_integration": list(PENDING_VIDEO_SOURCES),
+        "implemented_video": list(IMPLEMENTED_VIDEO_SOURCES),
+        "implemented_still_visual_only": list(IMPLEMENTED_STILL_VISUAL_SOURCES),
+        "pending_video_integration": list(PENDING_VIDEO_SOURCES),
         "ai_visuals_are_separate_fallback": True,
         "unlisted_sources_blocked": True,
     }
