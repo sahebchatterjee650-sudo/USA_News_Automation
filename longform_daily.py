@@ -926,6 +926,7 @@ def main():
         ("NPS",get_nps()),
         ("DVIDS",get_dvids()),
         ("NOAA",get_noaa()),
+        ("Library of Congress",get_loc()),
     ]
     source_sets=[(name,items) for name,items in source_sets if is_approved_video_source(name)]
     log("Daily required source order:",[name for name,_ in source_sets])
