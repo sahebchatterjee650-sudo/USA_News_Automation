@@ -561,8 +561,8 @@ def get_nsf():
                 page.raise_for_status()
                 html=page.text
                 plain=clean(re.sub(r"<script[^>]*>.*?</script>|<style[^>]*>.*?</style>"," ",html,flags=re.I|re.S))
-                rights=" ".join(re.findall(r".{0,120}(?:public domain|permission granted|licensed for reuse|creative commons|cc0).{0,160}",plain,re.I))
-                if not rights or not re.search(r"public domain|permission granted|licensed for reuse|creative commons|cc0",rights,re.I):
+                rights=" ".join(re.findall(r".{0,120}(?:public domain|creative commons|cc0).{0,160}",plain,re.I))
+                # NSF visual-media reuse is case-by-case; require a public-domain or CC statement on the asset page.
                     continue
                 if re.search(r"non.?commercial|no derivatives|all rights reserved|permission required",rights,re.I):
                     continue
@@ -746,7 +746,7 @@ def rights_check(item):
             return False
     if item.get("source")=="NSF":
         rights=item.get("rights_note","")
-        if (not item.get("credit") or not re.search(r"public domain|permission granted|licensed for reuse|creative commons|cc0",rights,re.I)
+        if (not item.get("credit") or not re.search(r"public domain|creative commons|cc0",rights,re.I)
                 or not item.get("direct_url","").startswith("https://")):
             log("NSF","rights gate: explicit asset-level public-domain or reuse permission required")
             return False
