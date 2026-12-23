@@ -523,7 +523,7 @@ def get_epa():
                 for f in files:
                     if not isinstance(f,dict): continue
                     u=f.get("src") or f.get("url") or ""
-                    if u.startswith("https://") and re.search(r"\\.mp4(?:$|\\?)",u,re.I):
+                    if u.startswith("https://") and ".mp4" in u.lower().split("?")[0]:
                         try: size=int(f.get("size") or 0)
                         except (TypeError,ValueError): size=0
                         if not size or size<=MAX_MB*1024*1024: urls.append(u)
@@ -550,7 +550,7 @@ def get_nsf():
         response=requests.get(root,headers={"User-Agent":UA},timeout=30)
         response.raise_for_status()
         toolkit_urls=set()
-        for node in re.findall(r'href=["\\']([^"\\']+)["\\']',response.text,re.I):
+        for node in re.findall(r'href="([^"]+)"',response.text,re.I):
             absolute=requests.compat.urljoin(root,node)
             parsed=requests.utils.urlparse(absolute)
             if parsed.scheme=="https" and parsed.hostname in ("www.nsf.gov","nsf.gov") and "/news/media-toolkits/" in parsed.path:
@@ -566,7 +566,7 @@ def get_nsf():
                     continue
                 if re.search(r"non.?commercial|no derivatives|all rights reserved|permission required",rights,re.I):
                     continue
-                for raw in re.findall(r'href=["\\']([^"\\']+\\.mp4(?:\\?[^"\\']*)?)["\\']',html,re.I):
+                for raw in re.findall(r'href="([^"]+\.mp4(?:\?[^\"]*)?)"',html,re.I):
                     direct=requests.compat.urljoin(page_url,raw)
                     parsed=requests.utils.urlparse(direct)
                     if parsed.scheme!="https" or parsed.hostname not in ("nsf.gov","www.nsf.gov","nsf-gov-resources.nsf.gov"):
