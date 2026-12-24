@@ -24,6 +24,19 @@ class NewsQualityGateTests(unittest.TestCase):
     def test_unrelated_trend_is_not_matched_by_one_shared_place(self):
         self.assertEqual(trend_relevance("Texas midterm election results", "Texas tech basketball"), 0.0)
 
+    def test_single_word_trend_does_not_boost_unrelated_story(self):
+        for trend in ("Trump", "France", "2026", "Africa"):
+            self.assertEqual(
+                trend_relevance("Winter Storm Warning issued in Michigan", trend),
+                0.0,
+            )
+
+    def test_single_word_trend_is_not_enough_even_when_shared(self):
+        self.assertEqual(
+            trend_relevance("Trump administration announces a new policy", "Trump"),
+            0.0,
+        )
+
     def test_unrelated_trend_is_not_matched_without_shared_topic(self):
         self.assertEqual(trend_relevance("Thanksgiving storm cleanup across East Coast", "Mega Millions winning numbers"), 0.0)
 
