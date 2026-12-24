@@ -72,8 +72,12 @@ def trend_relevance(headline, trend):
     h, t = tokens(headline), tokens(trend)
     if not h or not t:
         return 0.0
+    # A single shared token (especially a person, country, or year) is not
+    # enough evidence of topical relevance. Google Trends often returns broad
+    # one-word topics such as "Trump", "France", or "2026"; boosting on those
+    # terms can push unrelated international stories ahead of US reporting.
     if len(t) == 1:
-        return 1.0 if t <= h else 0.0
+        return 0.0
     shared = h & t
     if len(shared) < 2:
         return 0.0
