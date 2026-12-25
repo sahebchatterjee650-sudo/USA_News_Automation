@@ -103,6 +103,7 @@ jobs:
 
           python -c "import feedparser, edge_tts; from PIL import Image; print('Core packages are ready; Gemini is optional.')"
           python -m py_compile main.py trend_scanner.py weather_report.py youtube_upload.py instagram_reels.py news_quality_gate.py scheduling.py api_health_check.py data_gov.py
+          python -m unittest discover -s tests -p 'test_instagram_reels.py' -v
 
       # =================================
       # UNIFIED PROVIDER PREFLIGHT
