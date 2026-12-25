@@ -2313,9 +2313,9 @@ def create_ass(script, duration, path):
         )
 
         file.write(
-            "Style: News,DejaVu Sans,38,"
-            "&H00FFFFFF,&H000000FF,&H00000000,&H80000000,"
-            "-1,0,0,0,100,100,0,0,1,3,1,5,110,110,0,1\n\n"
+            "Style: News,DejaVu Sans,44,"
+            "&H00FFFFFF,&H000000FF,&H00101828,&H90081730,"
+            "-1,0,0,0,100,100,0,0,3,1.5,1,5,90,90,0,1\n\n"
         )
 
         file.write("[Events]\n")
