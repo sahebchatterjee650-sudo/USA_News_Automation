@@ -144,21 +144,20 @@ def publish_instagram_reel(video_path, caption, *, is_ai_generated=False):
     if not upload_uri.startswith("https://rupload.facebook.com/ig-api-upload/"):
         raise InstagramPublishError("Meta returned an unexpected Instagram upload URI.")
 
-    # Send a length-known binary body rather than a streamed/chunked request.
-    video_bytes = video.read_bytes()
-    size = len(video_bytes)
-    response = requests.post(
-        upload_uri,
-        headers={
-            "Authorization": f"OAuth {token}",
-            "offset": "0",
-            "file_size": str(size),
-            "Content-Length": str(size),
-            "Content-Type": "application/octet-stream",
-        },
-        data=video_bytes,
-        timeout=TIMEOUT,
-    )
+    # Match Meta's documented rupload request: OAuth auth plus offset/file_size,
+    # with the raw MP4 body. Do not force Content-Type; Meta's curl example omits it.
+    size = video.stat().st_size
+    with video.open("rb") as video_stream:
+        response = requests.post(
+            upload_uri,
+            headers={
+                "Authorization": f"OAuth {token}",
+                "offset": "0",
+                "file_size": str(size),
+            },
+            data=video_stream,
+            timeout=TIMEOUT,
+        )
     try:
         upload_result = response.json()
     except ValueError:
@@ -176,7 +175,7 @@ def publish_instagram_reel(video_path, caption, *, is_ai_generated=False):
             "request_id": request_id,
             "response": safe_body,
             "uploaded_bytes": size,
-            "content_type": "application/octet-stream",
+            "content_type": response.request.headers.get("Content-Type", "not-set") if response.request else "not-set",
             "upload_host": "rupload.facebook.com",
         })
         raise InstagramPublishError(
