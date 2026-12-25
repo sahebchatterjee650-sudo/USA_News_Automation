@@ -1,0 +1,80 @@
+name: Digital Orbit Instagram Test Reel
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  publish-one-test-reel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install FFmpeg and Python dependency
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          python -m pip install --disable-pip-version-check requests
+
+      - name: Download the approved America On This Day video artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: digital-orbit-america-on-this-day
+          run-id: 51770258070
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: test-reel-source
+
+      - name: Publish exactly one test Reel
+        env:
+          INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
+          INSTAGRAM_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
+          INSTAGRAM_GRAPH_API_VERSION: "v27.0"
+          PYTHONUNBUFFERED: "1"
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import requests
+          from instagram_reels import publish_instagram_reel
+
+          video = Path("test-reel-source/12-25-1815-handel-and-haydn-society.mp4")
+          if not video.is_file():
+              raise SystemExit("Approved test Reel MP4 was not found in the downloaded artifact.")
+
+          caption = (
+              "DIGITAL ORBIT | INSTAGRAM AUTO-PUBLISH TEST\n\n"
+              "America On This Day: Handel & Haydn Society (1815). "
+              "A short American history documentary from Digital Orbit.\n\n"
+              "Historical reference: https://en.wikipedia.org/wiki/Handel_and_Haydn_Society\n"
+              "#AmericaOnThisDay #AmericanHistory #DigitalOrbit #HistoryReels"
+          )
+          result = publish_instagram_reel(video, caption, is_ai_generated=False)
+          if result.get("status") != "published":
+              raise SystemExit("Instagram did not confirm a new test Reel: " + str(result.get("status")))
+
+          token = os.environ["INSTAGRAM_ACCESS_TOKEN"].strip()
+          version = os.getenv("INSTAGRAM_GRAPH_API_VERSION", "v27.0")
+          media_id = result["media_id"]
+          response = requests.get(
+              f"https://graph.facebook.com/{version}/{media_id}",
+              params={"fields": "id,permalink,media_type,media_product_type", "access_token": token},
+              timeout=30,
+          )
+          data = response.json()
+          if response.ok and data.get("permalink"):
+              print("INSTAGRAM TEST REEL URL:", data["permalink"])
+          else:
+              print("Instagram confirmed publish; permalink lookup was unavailable.")
+              print("Media ID:", media_id)
+          PY
