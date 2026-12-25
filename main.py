@@ -257,6 +257,53 @@ def generate_groq_script(prompt):
     return ""
 
 
+def generate_openrouter_script(prompt):
+    """Use OpenRouter's free-model router as a secondary free API fallback."""
+    api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+    if not api_key:
+        print("OpenRouter fallback unavailable: OPENROUTER_API_KEY is not configured.")
+        return ""
+
+    model = os.getenv("OPENROUTER_MODEL", "openrouter/free").strip() or "openrouter/free"
+    try:
+        response = requests.post(
+            "https://openrouter.ai/api/v1/chat/completions",
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+                "HTTP-Referer": "https://github.com/sahebchatterjee650-sudo/USA_News_Automation",
+                "X-Title": "Digital Orbit",
+            },
+            json={
+                "model": model,
+                "messages": [
+                    {"role": "system", "content": (
+                        "You are the editorial writer for Digital Orbit. Return only an original, factual "
+                        "55-80 word spoken YouTube Shorts narration. Use only facts in the supplied source. "
+                        "Do not add unsupported claims, dates, quotes, numbers, or motives. If evidence is "
+                        "insufficient, return exactly SKIP_STORY."
+                    )},
+                    {"role": "user", "content": prompt},
+                ],
+                "temperature": 0.3,
+                "max_tokens": 350,
+                "stream": False,
+            },
+            timeout=(15, 75),
+        )
+        response.raise_for_status()
+        payload = response.json()
+        script = payload.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
+        if script:
+            print("Script generated using OpenRouter free model router:", model)
+            return script
+        print("OpenRouter returned an empty response.")
+    except Exception as error:
+        status = getattr(getattr(error, "response", None), "status_code", None)
+        print("OpenRouter fallback failed:", status or type(error).__name__, str(error)[:250])
+    return ""
+
+
 def generate_script(keys, prompt):
     gemini_ready = bool(keys and genai is not None and types is not None)
 
@@ -327,7 +374,12 @@ def generate_script(keys, prompt):
         return deepseek_script
 
     print("DeepSeek unavailable. Trying Groq fallback.")
-    return generate_groq_script(prompt)
+    groq_script = generate_groq_script(prompt)
+    if groq_script:
+        return groq_script
+
+    print("Groq unavailable. Trying OpenRouter free-model fallback.")
+    return generate_openrouter_script(prompt)
 
 
 def fetch_multi_source_news():
