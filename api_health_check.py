@@ -109,6 +109,33 @@ def check_groq(results):
         record(results, "Groq model catalogue", "ERROR", type(exc).__name__)
 
 
+def check_openrouter(results):
+    """Read-only OpenRouter model-catalogue check; no inference request is sent."""
+    key = os.getenv("OPENROUTER_API_KEY", "").strip()
+    if not key:
+        record(results, "OpenRouter API", "NOT_CONFIGURED", "OPENROUTER_API_KEY was not passed.")
+        return
+    try:
+        payload = request_json(
+            "https://openrouter.ai/api/v1/models",
+            headers={"Authorization": f"Bearer {key}"},
+        )
+        models = [m.get("id", "") for m in payload.get("data", []) if isinstance(m, dict)]
+        free_models = [model for model in models if model.endswith(":free")]
+        preferred = os.getenv("OPENROUTER_MODEL", "openrouter/free").strip()
+        record(
+            results,
+            "OpenRouter free-model catalogue",
+            "PASS" if models else "WARN",
+            f"Authenticated; {len(models)} text model(s) listed; {len(free_models)} :free variants; configured router/model {preferred}. Catalogue-only check; no inference sent.",
+        )
+    except requests.HTTPError as exc:
+        code = getattr(exc.response, "status_code", "HTTP_ERROR")
+        record(results, "OpenRouter free-model catalogue", f"HTTP_{code}", "OpenRouter model catalogue request rejected; key value was not logged.")
+    except (requests.RequestException, ValueError) as exc:
+        record(results, "OpenRouter free-model catalogue", "ERROR", type(exc).__name__)
+
+
 def check_kimi(results):
     key = os.getenv("KIMI_API_KEY", "").strip()
     if not key:
@@ -524,6 +551,7 @@ def main():
         ("Gemini", check_gemini),
         ("DeepSeek", check_deepseek),
         ("Groq", check_groq),
+        ("OpenRouter", check_openrouter),
         ("Kimi", check_kimi),
         ("image sources", check_image_sources),
         ("Hugging Face", check_huggingface),
