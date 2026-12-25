@@ -35,7 +35,7 @@ jobs:
           try:
               response = requests.get(
                   url,
-                  params={"fields": "id,username,account_type", "access_token": token},
+                  params={"fields": "id,username", "access_token": token},
                   timeout=30,
               )
               data = response.json()
