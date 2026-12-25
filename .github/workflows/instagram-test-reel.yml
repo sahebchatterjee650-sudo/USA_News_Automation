@@ -51,7 +51,7 @@ jobs:
           git add media/current-test-reel.mp4
           git commit -m "Host temporary Instagram test Reel"
           git push --force origin HEAD:instagram-media
-          git checkout -f main
+          git checkout -f "$GITHUB_SHA"
           echo "url=https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/instagram-media/media/current-test-reel.mp4" >> "$GITHUB_OUTPUT"
 
       - name: Publish exactly one test Reel
