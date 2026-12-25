@@ -38,7 +38,7 @@ def gemini(prompt):
                 "https://api.groq.com/openai/v1/chat/completions",
                 headers={"Authorization":"Bearer "+groq_key,"Content-Type":"application/json"},
                 json={
-                    "model":os.getenv("LONGFORM_GROQ_MODEL","llama-3.3-70b-versatile"),
+                    "model":os.getenv("LONGFORM_GROQ_MODEL","openai/gpt-oss-120b"),
                     "messages":[
                         {"role":"system","content":"You are a careful documentary scriptwriter. Use only supplied source facts. Never invent dates, numbers, quotes, motives or consequences. If the source cannot support a detailed narration, return exactly SKIP_STORY."},
                         {"role":"user","content":prompt}
