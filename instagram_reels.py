@@ -165,10 +165,22 @@ def publish_instagram_reel(video_path, caption, *, is_ai_generated=False):
         upload_result = {}
     if not response.ok or upload_result.get("success") is not True:
         debug = upload_result.get("debug_info", {}) or {}
-        detail = debug.get("message") or upload_result.get("message") or ""
+        detail = debug.get("message") or upload_result.get("message") or upload_result.get("error_user_msg") or ""
         error_type = debug.get("type") or ""
+        request_id = response.headers.get("x-fb-trace-id") or response.headers.get("x-fb-request-id") or "not-returned"
+        safe_body = {k: v for k, v in upload_result.items() if k not in ("access_token", "token")}
+        print("INSTAGRAM_UPLOAD_DIAGNOSTICS:", {
+            "http_status": response.status_code,
+            "error_type": error_type,
+            "detail": str(detail)[:500],
+            "request_id": request_id,
+            "response": safe_body,
+            "uploaded_bytes": size,
+            "content_type": "application/octet-stream",
+            "upload_host": "rupload.facebook.com",
+        })
         raise InstagramPublishError(
-            f"Instagram video transfer failed (HTTP {response.status_code}; type={str(error_type)[:80]}): "
+            f"Instagram video transfer failed (HTTP {response.status_code}; type={str(error_type)[:80]}; request_id={request_id}): "
             f"{str(detail)[:300] or 'Meta rejected the uploaded video bytes.'}"
         )
 
