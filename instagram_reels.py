@@ -188,7 +188,7 @@ def publish_instagram_reel(video_path, caption, *, is_ai_generated=False):
     for attempt in range(10):
         state = _request_json(
             "GET", f"{GRAPH_ROOT}/{container_id}", token=token,
-            params={"fields": "status_code,status,video_status"},
+            params={"fields": "status_code"},
         )
         status = str(state.get("status_code") or "").upper()
         if status == "FINISHED":
@@ -264,7 +264,7 @@ def publish_instagram_reel_from_url(video_url, caption, *, is_ai_generated=False
         if status == "FINISHED":
             break
         if status in ("ERROR", "EXPIRED"):
-            detail = state.get("status") or state.get("video_status") or status
+            detail = state.get("status_code") or status
             raise InstagramPublishError(
                 f"Instagram URL container processing failed: {str(detail)[:400]}"
             )
