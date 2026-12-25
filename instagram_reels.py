@@ -215,3 +215,74 @@ def publish_instagram_reel(video_path, caption, *, is_ai_generated=False):
     result = {"status": "published", "media_id": media_id, "container_id": container_id}
     print("INSTAGRAM REEL PUBLISHED:", result)
     return result
+
+def publish_instagram_reel_from_url(video_url, caption, *, is_ai_generated=False):
+    """Publish a Reel from a stable public HTTPS video URL.
+
+    This avoids the synchronous rupload processing window for longer Reels.
+    The URL must remain publicly downloadable until Meta finishes processing.
+    """
+    token, user_id = _credentials()
+    if not token or not user_id:
+        print("INSTAGRAM SKIPPED: configure INSTAGRAM_ACCESS_TOKEN and INSTAGRAM_USER_ID.")
+        return {"status": "skipped", "reason": "Instagram credentials are not configured."}
+
+    video_url = (video_url or "").strip()
+    if not video_url.startswith("https://"):
+        raise InstagramPublishError("Instagram video_url must be a public HTTPS URL.")
+    caption = (caption or "").strip()[:2200]
+    if not caption:
+        raise InstagramPublishError("Instagram Reel caption is empty.")
+
+    existing = _already_published(user_id, token, caption)
+    if existing:
+        print("INSTAGRAM DUPLICATE BLOCKED: matching recent media already exists:", existing)
+        return {"status": "already_exists", "media_id": existing}
+
+    params = {
+        "media_type": "REELS",
+        "video_url": video_url,
+        "caption": caption,
+        "access_token": token,
+    }
+    if is_ai_generated:
+        params["is_ai_generated"] = "true"
+    container = _request_json(
+        "POST", f"{GRAPH_ROOT}/{user_id}/media", token=token, data=params,
+    )
+    container_id = container.get("id")
+    if not container_id:
+        raise InstagramPublishError("Meta did not return an Instagram media container ID.")
+
+    status = ""
+    for attempt in range(10):
+        state = _request_json(
+            "GET", f"{GRAPH_ROOT}/{container_id}", token=token,
+            params={"fields": "status_code,status,video_status"},
+        )
+        status = str(state.get("status_code") or "").upper()
+        if status == "FINISHED":
+            break
+        if status in ("ERROR", "EXPIRED"):
+            detail = state.get("status") or state.get("video_status") or status
+            raise InstagramPublishError(
+                f"Instagram URL container processing failed: {str(detail)[:400]}"
+            )
+        if attempt < 9:
+            time.sleep(30)
+    else:
+        raise InstagramPublishError(
+            f"Instagram URL container did not finish processing; last status: {status or 'unknown'}."
+        )
+
+    published = _request_json(
+        "POST", f"{GRAPH_ROOT}/{user_id}/media_publish", token=token,
+        data={"creation_id": container_id, "access_token": token},
+    )
+    media_id = published.get("id")
+    if not media_id:
+        raise InstagramPublishError("Meta did not confirm a published Instagram media ID.")
+    result = {"status": "published", "media_id": media_id, "container_id": container_id}
+    print("INSTAGRAM REEL PUBLISHED FROM URL:", result)
+    return result
+
