@@ -3996,23 +3996,6 @@ PUBLISHER MATERIAL:
                             thumbnail_path=VIDEO_DIR / f"thumbnail_{next_index:02}.jpg"
                         )
                         print("YOUTUBE UPLOAD SUCCESS:", youtube_result)
-                        if os.getenv("INSTAGRAM_AUTO_PUBLISH", "false").strip().lower() in ("1", "true", "yes", "on"):
-                            try:
-                                from instagram_reels import publish_instagram_reel
-                                instagram_caption = (
-                                    f"{video_title}\\n\\n{script[:900]}\\n\\n"
-                                    f"Source: {link}\\n\\n#DigitalOrbit #News #WorldNews #Reels"
-                                )
-                                instagram_result = publish_instagram_reel(
-                                    VIDEO_DIR / f"news_{next_index:02}.mp4",
-                                    instagram_caption,
-                                    is_ai_generated=any(
-                                        VIDEO_DIR.glob(f"ai_visual_{next_index:02}_*.jpg")
-                                    ),
-                                )
-                                print("INSTAGRAM RESULT:", instagram_result)
-                            except Exception as instagram_error:
-                                print("INSTAGRAM PUBLISH DEFERRED:", type(instagram_error).__name__, str(instagram_error)[:500])
                     except Exception as upload_error:
                         print(
                             "YOUTUBE UPLOAD DEFERRED:",
@@ -4032,6 +4015,34 @@ PUBLISHER MATERIAL:
                             "reason": str(upload_error)[:500],
                             "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                         })
+
+                # Cross-post independently: a YouTube OAuth/quota failure must not
+                # prevent a QC-approved Reel from reaching Instagram.
+                if (
+                    not dry_run
+                    and os.getenv("INSTAGRAM_AUTO_PUBLISH", "false").strip().lower()
+                    in ("1", "true", "yes", "on")
+                ):
+                    try:
+                        from instagram_reels import publish_instagram_reel
+                        instagram_caption = (
+                            f"{video_title}\n\n{script[:900]}\n\n"
+                            f"Source: {link}\n\n#DigitalOrbit #News #WorldNews #Reels"
+                        )
+                        instagram_result = publish_instagram_reel(
+                            VIDEO_DIR / f"news_{next_index:02}.mp4",
+                            instagram_caption,
+                            is_ai_generated=any(
+                                VIDEO_DIR.glob(f"ai_visual_{next_index:02}_*.jpg")
+                            ),
+                        )
+                        print("INSTAGRAM RESULT:", instagram_result)
+                    except Exception as instagram_error:
+                        print(
+                            "INSTAGRAM PUBLISH DEFERRED:",
+                            type(instagram_error).__name__,
+                            str(instagram_error)[:500],
+                        )
 
                 video_count += 1
                 selected_headlines.append(normalized_headline)
