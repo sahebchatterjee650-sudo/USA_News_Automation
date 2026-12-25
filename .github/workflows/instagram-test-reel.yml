@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   actions: read
 
 jobs:
@@ -35,31 +35,48 @@ jobs:
           repository: ${{ github.repository }}
           path: test-reel-source
 
+      - name: Host test MP4 temporarily on the public repository branch
+        id: public_video
+        run: |
+          set -euo pipefail
+          SOURCE="test-reel-source/12-25-1815-handel-and-haydn-society.mp4"
+          test -s "$SOURCE"
+          cp "$SOURCE" /tmp/digital-orbit-test-reel.mp4
+          git checkout --orphan instagram-media
+          git rm -rf . >/dev/null 2>&1 || true
+          mkdir -p media
+          cp /tmp/digital-orbit-test-reel.mp4 media/current-test-reel.mp4
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add media/current-test-reel.mp4
+          git commit -m "Host temporary Instagram test Reel"
+          git push --force origin HEAD:instagram-media
+          git checkout -f main
+          echo "url=https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/instagram-media/media/current-test-reel.mp4" >> "$GITHUB_OUTPUT"
+
       - name: Publish exactly one test Reel
         env:
           INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
           INSTAGRAM_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
           INSTAGRAM_GRAPH_API_VERSION: "v27.0"
+          INSTAGRAM_TEST_VIDEO_URL: ${{ steps.public_video.outputs.url }}
           PYTHONUNBUFFERED: "1"
         run: |
           python - <<'PY'
           import os
-          from pathlib import Path
           import requests
-          from instagram_reels import publish_instagram_reel
-
-          video = Path("test-reel-source/12-25-1815-handel-and-haydn-society.mp4")
-          if not video.is_file():
-              raise SystemExit("Approved test Reel MP4 was not found in the downloaded artifact.")
+          from instagram_reels import publish_instagram_reel_from_url
 
           caption = (
-              "DIGITAL ORBIT | INSTAGRAM AUTO-PUBLISH TEST\n\n"
+              "DIGITAL ORBIT | INSTAGRAM AUTO-PUBLISH TEST\\n\\n"
               "America On This Day: Handel & Haydn Society (1815). "
-              "A short American history documentary from Digital Orbit.\n\n"
-              "Historical reference: https://en.wikipedia.org/wiki/Handel_and_Haydn_Society\n"
+              "A short American history documentary from Digital Orbit.\\n\\n"
+              "Historical reference: https://en.wikipedia.org/wiki/Handel_and_Haydn_Society\\n"
               "#AmericaOnThisDay #AmericanHistory #DigitalOrbit #HistoryReels"
           )
-          result = publish_instagram_reel(video, caption, is_ai_generated=False)
+          result = publish_instagram_reel_from_url(
+              os.environ["INSTAGRAM_TEST_VIDEO_URL"], caption, is_ai_generated=False
+          )
           if result.get("status") != "published":
               raise SystemExit("Instagram did not confirm a new test Reel: " + str(result.get("status")))
 
