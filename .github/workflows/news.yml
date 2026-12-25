@@ -176,6 +176,7 @@ jobs:
           HOURLY_NEWS_MODE: "true"
           HF_AI_MAX_REQUESTS: "12"
           ENABLE_HF_IMAGE_GENERATION: "true"
+          PREFER_ANIMATED_STORY_SLIDESHOW: "false"
           PYTHONUNBUFFERED: "1"
 
         run: |
