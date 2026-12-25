@@ -40,36 +40,75 @@ def get_json(url, params=None):
     raise RuntimeError(f"Wikimedia API unavailable after bounded retries: {last_error}")
 
 def on_this_day():
+    """Discover US-relevant anniversaries before making bounded Wikimedia summary calls."""
+    import time
+
     url=f"https://api.wikimedia.org/feed/v1/wikipedia/en/onthisday/all/{MONTH:02d}/{DAY:02d}"
     data=get_json(url)
-    rows=[]
+    us_terms=("united states","american","u.s.","usa"," president of the","congress",
+              "washington, d.c.","new york city","california","massachusetts","virginia",
+              "texas","white house","nasa","civil rights")
+    candidates=[]
     for kind in ("events","births","deaths"):
         for item in data.get(kind,[]):
             year=item.get("year")
             pages=item.get("pages") or []
-            if not year or not pages: continue
-            page=pages[0]
-            title=page.get("title","").strip()
-            if not title: continue
-            try:
-                summary=get_json("https://en.wikipedia.org/api/rest_v1/page/summary/"+requests.utils.quote(title,safe=""))
-            except Exception as exc:
-                print("WIKIPEDIA SUMMARY SKIPPED:",title,type(exc).__name__,str(exc)[:180])
+            if not year or not pages:
                 continue
-            extract=summary.get("extract","")
-            if len(extract)<180: continue
-            # Keep candidates explicitly tied to the United States; avoid broad world-history filler.
-            blob=(title+" "+extract).lower()
-            us_terms=("united states","american","u.s.","usa"," president of the","congress","washington, d.c.","new york city","california","massachusetts","virginia","texas","white house","nasa","civil rights")
-            if not any(term in blob for term in us_terms): continue
-            rows.append({"kind":kind,"year":int(year),"title":title,"extract":extract,"url":page.get("content_urls",{}).get("desktop",{}).get("page") or "https://en.wikipedia.org/wiki/"+requests.utils.quote(title.replace(" ","_"))})
-    # stable de-duplication and chronological relevance
-    seen=set(); clean=[]
-    for x in rows:
-        key=(x["kind"],x["year"],x["title"].lower())
-        if key not in seen: seen.add(key); clean.append(x)
-    clean.sort(key=lambda x:(0 if x["kind"]=="events" else 1 if x["kind"]=="births" else 2, -len(x["extract"])))
-    return clean
+            page=pages[0]
+            title=str(page.get("title") or "").strip()
+            if not title:
+                continue
+            # The feed's own event text is a cheap discovery hint. It is not
+            # treated as the final factual source; a page extract is still required.
+            discovery=(title+" "+str(item.get("text") or "")).lower()
+            if not any(term in discovery for term in us_terms):
+                continue
+            candidates.append((kind,int(year),title,page))
+
+    max_lookups=max(10,min(40,int(os.getenv("ON_THIS_DAY_MAX_SUMMARY_LOOKUPS","30"))))
+    candidates=candidates[:max_lookups]
+    print("US-relevant On This Day candidates selected for bounded page verification:",
+          len(candidates),"of",sum(len(data.get(k,[])) for k in ("events","births","deaths")),
+          "| max lookups:",max_lookups)
+
+    rows=[]
+    for index,(kind,year,title,page) in enumerate(candidates):
+        # Keep requests below Wikimedia's burst limits; transient 429/5xx
+        # responses still receive the bounded retry policy in get_json().
+        if index:
+            time.sleep(0.35)
+        try:
+            summary=get_json("https://en.wikipedia.org/api/rest_v1/page/summary/"+
+                             requests.utils.quote(title,safe=""))
+        except Exception as exc:
+            print("WIKIPEDIA SUMMARY SKIPPED:",title,type(exc).__name__,str(exc)[:180])
+            continue
+        extract=summary.get("extract","")
+        if len(extract)<180:
+            continue
+        blob=(title+" "+extract).lower()
+        if not any(term in blob for term in us_terms):
+            continue
+        rows.append({
+            "kind":kind,"year":year,"title":title,"extract":extract,
+            "url":page.get("content_urls",{}).get("desktop",{}).get("page") or
+                  "https://en.wikipedia.org/wiki/"+requests.utils.quote(title.replace(" ","_"))
+        })
+
+    seen=set()
+    clean_rows=[]
+    for item in rows:
+        key=(item["kind"],item["year"],item["title"].lower())
+        if key not in seen:
+            seen.add(key)
+            clean_rows.append(item)
+    clean_rows.sort(key=lambda item:(
+        0 if item["kind"]=="events" else 1 if item["kind"]=="births" else 2,
+        -len(item["extract"])
+    ))
+    print("Verified US On This Day history candidates:",len(clean_rows))
+    return clean_rows
 
 def make_script(item, api_key):
     from google import genai
