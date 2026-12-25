@@ -171,6 +171,18 @@ def main():
                     result["upload"]=upload_video(video,title,source_url,index=idx-1,
                         contains_synthetic_media=False,publish_immediately=False,script_text=script,thumbnail_path=cover)
                     result["seo_gate"]="PASS"
+                    if os.getenv("INSTAGRAM_AUTO_PUBLISH", "false").strip().lower() in ("1", "true", "yes", "on"):
+                        try:
+                            from instagram_reels import publish_instagram_reel
+                            instagram_caption = (
+                                f"{title}\\n\\n{script[:900]}\\n\\n"
+                                f"Source: {source_url}\\n\\n#DigitalOrbit #Documentary #Reels"
+                            )
+                            result["instagram"] = publish_instagram_reel(
+                                video, instagram_caption, is_ai_generated=False
+                            )
+                        except Exception as instagram_error:
+                            log("Instagram publish deferred", title, type(instagram_error).__name__, str(instagram_error)[:250])
                 (video.with_suffix(".json")).write_text(json.dumps(result,indent=2),encoding="utf-8")
                 created.append(result); log("created",video.name,"uploaded" if upload else "not uploaded")
             except Exception as exc: log("Shorts failed",title,type(exc).__name__,str(exc)[:250])
