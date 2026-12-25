@@ -55,6 +55,5 @@ jobs:
               sys.exit(1)
           print("INSTAGRAM API CONNECTION: SUCCESS")
           print("Username:", data.get("username", "(not returned)"))
-          print("Account type:", data.get("account_type", "(not returned)"))
           print("No media was created or published.")
           PY
