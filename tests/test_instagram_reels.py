@@ -14,7 +14,7 @@ class InstagramReelsTests(unittest.TestCase):
 
     def test_caption_key_normalizes_whitespace_and_case(self):
         self.assertEqual(
-            instagram_reels._caption_key("  Digital   Orbit\\nNEWS  "),
+            instagram_reels._caption_key("  Digital   Orbit\nNEWS  "),
             "digital orbit news",
         )
 
