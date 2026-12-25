@@ -82,7 +82,9 @@ Dialogue: 0,0:00:00.00,0:00:07.00,Default,,0,0,0,,{\\an5\\pos(540,1510)}DIGITAL 
             IMPLEMENTED_STILL_VISUAL_SOURCES, PENDING_VIDEO_SOURCES,
             is_approved_video_source,
         )
-        self.assertEqual(len(APPROVED_VIDEO_SOURCES), 12)
+        self.assertEqual(len(APPROVED_VIDEO_SOURCES), 13)
+        self.assertIn("Wikimedia Commons", APPROVED_VIDEO_SOURCES)
+        self.assertIn("Wikimedia Commons", IMPLEMENTED_VIDEO_SOURCES)
         for source in APPROVED_VIDEO_SOURCES:
             self.assertTrue(is_approved_video_source(source), source)
         self.assertFalse(is_approved_video_source("Mixkit"))
