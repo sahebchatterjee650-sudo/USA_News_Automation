@@ -7,6 +7,7 @@ Optional: INSTAGRAM_GRAPH_API_VERSION (defaults to v27.0).
 """
 import os
 import time
+import tempfile
 from pathlib import Path
 
 import requests
@@ -88,7 +89,19 @@ def _validate_video(path):
         raise InstagramPublishError(
             f"Instagram Reels requires a portrait render; received {width}x{height}."
         )
-    return path
+    # Normalize still-image renders to standard H.264/AAC yuv420p for Meta ingest.
+    normalized = Path(tempfile.gettempdir()) / f"instagram-ready-{path.stem}.mp4"
+    encode = subprocess.run(
+        ["ffmpeg", "-y", "-i", str(path), "-map", "0:v:0", "-map", "0:a:0?",
+         "-vf", "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
+         "-r", "30", "-c:v", "libx264", "-profile:v", "high", "-level", "4.1",
+         "-preset", "veryfast", "-crf", "21", "-c:a", "aac", "-ar", "44100",
+         "-b:a", "128k", "-movflags", "+faststart", str(normalized)],
+        capture_output=True, text=True, timeout=240,
+    )
+    if encode.returncode != 0 or not normalized.is_file() or normalized.stat().st_size < 100_000:
+        raise InstagramPublishError("Could not normalize the source MP4 for Instagram upload.")
+    return normalized
 
 
 def publish_instagram_reel(video_path, caption, *, is_ai_generated=False):
@@ -125,31 +138,38 @@ def publish_instagram_reel(video_path, caption, *, is_ai_generated=False):
         "POST", f"{GRAPH_ROOT}/{user_id}/media", token=token, data=params,
     )
     container_id = container.get("id")
+    upload_uri = container.get("uri") or f"{UPLOAD_ROOT}/{container_id}"
     if not container_id:
         raise InstagramPublishError("Meta did not return an Instagram media container ID.")
+    if not upload_uri.startswith("https://rupload.facebook.com/ig-api-upload/"):
+        raise InstagramPublishError("Meta returned an unexpected Instagram upload URI.")
 
-    # Step 2: upload the local MP4 bytes directly to Meta.
-    size = video.stat().st_size
-    with video.open("rb") as handle:
-        response = requests.post(
-            f"{UPLOAD_ROOT}/{container_id}",
-            headers={
-                "Authorization": f"OAuth {token}",
-                "offset": "0",
-                "file_size": str(size),
-                "Content-Type": "application/octet-stream",
-            },
-            data=handle,
-            timeout=TIMEOUT,
-        )
+    # Send a length-known binary body rather than a streamed/chunked request.
+    video_bytes = video.read_bytes()
+    size = len(video_bytes)
+    response = requests.post(
+        upload_uri,
+        headers={
+            "Authorization": f"OAuth {token}",
+            "offset": "0",
+            "file_size": str(size),
+            "Content-Length": str(size),
+            "Content-Type": "application/octet-stream",
+        },
+        data=video_bytes,
+        timeout=TIMEOUT,
+    )
     try:
         upload_result = response.json()
     except ValueError:
         upload_result = {}
     if not response.ok or upload_result.get("success") is not True:
-        detail = upload_result.get("debug_info", {}).get("message", "")
+        debug = upload_result.get("debug_info", {}) or {}
+        detail = debug.get("message") or upload_result.get("message") or ""
+        error_type = debug.get("type") or ""
         raise InstagramPublishError(
-            f"Instagram video transfer failed (HTTP {response.status_code}): {detail[:250]}"
+            f"Instagram video transfer failed (HTTP {response.status_code}; type={str(error_type)[:80]}): "
+            f"{str(detail)[:300] or 'Meta rejected the uploaded video bytes.'}"
         )
 
     # Step 3: wait for Meta's video processing to finish.
