@@ -2680,21 +2680,8 @@ def download_commons_video_clip(headline, summary, index):
             )).strip()
             license_url = str((meta.get("LicenseUrl") or {}).get("value") or "").strip()
             normalized = re.sub(r"\s+", " ", license_name).lower()
-            license_allowed = (
-                normalized in {"cc0", "cc0 1.0", "public domain", "public domain mark"}
-                or normalized in {"cc by 4.0", "cc by 3.0", "cc-by 4.0", "cc-by 3.0"}
-            )
-            if not license_allowed:
-                continue
-            if normalized.startswith("cc by") and not re.search(
-                r"creativecommons\.org/licenses/by/(4\.0|3\.0)", license_url, re.I
-            ):
-                continue
-            if normalized.startswith("cc0") and "creativecommons.org/publicdomain/zero/" not in license_url:
-                continue
-            if normalized.startswith("public domain") and not (
-                "publicdomain" in license_url.lower() or not license_url
-            ):
+            from footage_policy import is_commons_video_license_allowed
+            if not is_commons_video_license_allowed(license_name, license_url):
                 continue
 
             media_type = str(info.get("mediatype") or "").upper()
