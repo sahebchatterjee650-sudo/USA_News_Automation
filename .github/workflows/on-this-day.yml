@@ -49,7 +49,7 @@ jobs:
           GOOGLE_API_KEY_3: ${{ secrets.GOOGLE_API_KEY_3 }}
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
           YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
-          ON_THIS_DAY_MODEL: "gemini-2.5-flash"
+          ON_THIS_DAY_MODEL: "gemini-3.5-flash-lite"
           ON_THIS_DAY_MAX_VIDEOS: "5"
           ON_THIS_DAY_UPLOAD_ENABLED: "true"
           PYTHONUNBUFFERED: "1"
