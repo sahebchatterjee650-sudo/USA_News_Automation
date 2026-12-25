@@ -1,0 +1,60 @@
+name: Instagram API Connection Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-instagram-api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify Instagram credentials without publishing
+        env:
+          INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
+          INSTAGRAM_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
+          INSTAGRAM_GRAPH_API_VERSION: "v27.0"
+        run: |
+          set -euo pipefail
+          if [ -z "${INSTAGRAM_ACCESS_TOKEN}" ]; then
+            echo "::error::INSTAGRAM_ACCESS_TOKEN is missing."
+            exit 1
+          fi
+          if [ -z "${INSTAGRAM_USER_ID}" ]; then
+            echo "::error::INSTAGRAM_USER_ID is missing."
+            exit 1
+          fi
+          python - <<'PY'
+          import os, requests, sys
+          version = os.environ.get("INSTAGRAM_GRAPH_API_VERSION", "v27.0")
+          user_id = os.environ["INSTAGRAM_USER_ID"].strip()
+          token = os.environ["INSTAGRAM_ACCESS_TOKEN"].strip()
+          url = f"https://graph.facebook.com/{version}/{user_id}"
+          try:
+              response = requests.get(
+                  url,
+                  params={"fields": "id,username,account_type", "access_token": token},
+                  timeout=30,
+              )
+              data = response.json()
+          except Exception as exc:
+              print(f"Instagram API connection failed: {type(exc).__name__}")
+              sys.exit(1)
+          if not response.ok or "error" in data:
+              error = data.get("error", {})
+              print("Instagram API connection failed.")
+              print("HTTP status:", response.status_code)
+              print("Meta error code:", error.get("code", "not provided"))
+              print("Meta error subcode:", error.get("error_subcode", "not provided"))
+              print("Meta message:", str(error.get("message", "Unknown API error"))[:300])
+              sys.exit(1)
+          if str(data.get("id", "")) != user_id:
+              print("Instagram API returned an unexpected account ID.")
+              sys.exit(1)
+          print("INSTAGRAM API CONNECTION: SUCCESS")
+          print("Username:", data.get("username", "(not returned)"))
+          print("Account type:", data.get("account_type", "(not returned)"))
+          print("No media was created or published.")
+          PY
