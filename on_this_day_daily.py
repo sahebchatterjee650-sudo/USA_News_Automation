@@ -218,4 +218,17 @@ def main():
         from youtube_upload import upload_long_video
         for i,item in enumerate(report["created"]):
             upload_long_video(item["video"],item["title"],item["description"],item["source"],category_id="27",publish_offset_minutes=20*i,thumbnail_path=item["thumbnail"],seo_tags=["America On This Day","American history","US history","Digital Orbit","history documentary"])
+            if os.getenv("INSTAGRAM_AUTO_PUBLISH", "false").strip().lower() in ("1", "true", "yes", "on"):
+                try:
+                    from instagram_reels import publish_instagram_reel
+                    instagram_caption = (
+                        f"{item['title']}\\n\\n{item['description'][:900]}\\n\\n"
+                        "#AmericaOnThisDay #AmericanHistory #DigitalOrbit #HistoryReels"
+                    )
+                    instagram_result = publish_instagram_reel(
+                        item["video"], instagram_caption, is_ai_generated=False
+                    )
+                    print("INSTAGRAM AMERICA ON THIS DAY RESULT:", instagram_result)
+                except Exception as instagram_error:
+                    print("INSTAGRAM AMERICA ON THIS DAY DEFERRED:", type(instagram_error).__name__, str(instagram_error)[:500])
 if __name__=="__main__": main()
