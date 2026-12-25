@@ -76,6 +76,15 @@ Dialogue: 0,0:00:00.00,0:00:07.00,Default,,0,0,0,,{\\an5\\pos(540,1510)}DIGITAL 
         self.assertIn("shorts_from_longform.py",workflow)
         self.assertIn("longform_output/shorts/*.mp4",workflow)
 
+    def test_shorts_require_distinct_cinematic_scenes_and_disclose_illustrations(self):
+        source = Path("main.py").read_text(encoding="utf-8")
+        self.assertIn('minimum_visuals = 3', source)
+        self.assertIn('AI-GENERATED ILLUSTRATION', source)
+        self.assertIn('EDITORIAL ILLUSTRATION', source)
+        self.assertIn('CONTEXTUAL / ARCHIVAL IMAGE', source)
+        self.assertIn('Cinematic, full-frame scene treatment', source)
+        self.assertIn('rather than repeating a still', source)
+
     def test_approved_video_source_allowlist(self):
         from footage_policy import (
             APPROVED_VIDEO_SOURCES, IMPLEMENTED_VIDEO_SOURCES,
