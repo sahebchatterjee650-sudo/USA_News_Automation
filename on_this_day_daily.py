@@ -79,7 +79,7 @@ Date: {MONTH:02d}/{DAY:02d}. Anniversary year: {item['year']}. Type: {item['kind
 Subject: {item['title']}
 Reference extract: {item['extract'][:3500]}
 Rules: use only facts supported by the supplied extract; do not invent quotations, motives, dates, locations, or details. Explain why the event/person matters in US history. If the extract is insufficient, return exactly SKIP. Do not claim this is the only event on this date. Write 260–360 words in natural US English. Start with a strong factual hook. Finish with a concise Digital Orbit sign-off. No headings, bullets, or production notes."""
-    response=client.models.generate_content(model=os.getenv("ON_THIS_DAY_MODEL","gemini-2.5-flash"),contents=prompt)
+    response=client.models.generate_content(model=os.getenv("ON_THIS_DAY_MODEL","gemini-3.5-flash-lite"),contents=prompt)
     text=(response.text or "").strip()
     if text=="SKIP" or len(text.split())<200: return None
     return text
