@@ -31,7 +31,7 @@ jobs:
         with:
           name: digital-orbit-america-on-this-day
           run-id: 51770258070
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ github.token }}
           repository: ${{ github.repository }}
           path: test-reel-source
 
