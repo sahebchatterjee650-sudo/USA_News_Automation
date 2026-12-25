@@ -2620,6 +2620,162 @@ def download_pexels_video_clip(headline, summary, index):
         print("Pexels moving B-roll unavailable:", type(error).__name__, str(error)[:180])
     return None
 
+
+
+def download_commons_video_clip(headline, summary, index):
+    """Fetch topic-matched Wikimedia Commons video with a strict commercial-use license gate.
+
+    Only CC0, Public Domain Mark, or CC BY assets are accepted. CC BY-SA,
+    NC, ND, unknown, and missing licenses are rejected. All accepted clips
+    are labelled illustrative unless independently verified as the actual event.
+    """
+    api = "https://commons.wikimedia.org/w/api.php"
+    headers = {
+        "User-Agent": "DigitalOrbitNewsBot/2.0 (https://github.com/sahebchatterjee650-sudo/USA_News_Automation)",
+        "Accept": "application/json",
+    }
+    query = clean_image_query(headline, summary)[:160]
+    if not query:
+        print("Commons video search skipped: empty story query.")
+        return None
+
+    stop = {"the", "and", "for", "with", "from", "that", "this", "after",
+            "before", "says", "said", "will", "into", "over", "under",
+            "about", "what", "when", "where", "while", "their", "they"}
+    story_terms = {
+        word.lower() for word in re.findall(r"[A-Za-z0-9]{3,}", f"{headline} {summary}")
+        if word.lower() not in stop
+    }
+    queries = [query]
+    shorter = " ".join(list(story_terms)[:6])
+    if shorter and shorter.lower() != query.lower():
+        queries.append(shorter)
+
+    candidates = []
+    seen = set()
+    for search_query in queries[:2]:
+        params = {
+            "action": "query", "format": "json", "generator": "search",
+            "gsrsearch": f"filetype:video {search_query}",
+            "gsrnamespace": 6, "gsrlimit": 12,
+            "prop": "imageinfo", "iiprop": "url|size|mime|mediatype|extmetadata",
+        }
+        try:
+            response = requests.get(api, params=params, headers=headers, timeout=(10, 25))
+            response.raise_for_status()
+            pages = response.json().get("query", {}).get("pages", {})
+        except Exception as error:
+            print("Wikimedia Commons video search unavailable:", type(error).__name__, str(error)[:150])
+            continue
+
+        for page in pages.values():
+            title = str(page.get("title") or "")
+            if title in seen:
+                continue
+            seen.add(title)
+            info = (page.get("imageinfo") or [{}])[0]
+            meta = info.get("extmetadata") or {}
+            license_name = html.unescape(re.sub(
+                r"<[^>]+>", " ", str((meta.get("LicenseShortName") or {}).get("value") or "")
+            )).strip()
+            license_url = str((meta.get("LicenseUrl") or {}).get("value") or "").strip()
+            normalized = re.sub(r"\s+", " ", license_name).lower()
+            license_allowed = (
+                normalized in {"cc0", "cc0 1.0", "public domain", "public domain mark"}
+                or normalized in {"cc by 4.0", "cc by 3.0", "cc-by 4.0", "cc-by 3.0"}
+            )
+            if not license_allowed:
+                continue
+            if normalized.startswith("cc by") and not re.search(
+                r"creativecommons\.org/licenses/by/(4\.0|3\.0)", license_url, re.I
+            ):
+                continue
+            if normalized.startswith("cc0") and "creativecommons.org/publicdomain/zero/" not in license_url:
+                continue
+            if normalized.startswith("public domain") and not (
+                "publicdomain" in license_url.lower() or not license_url
+            ):
+                continue
+
+            media_type = str(info.get("mediatype") or "").upper()
+            mime = str(info.get("mime") or "").lower()
+            file_url = str(info.get("url") or "")
+            ext = Path(urlsplit(file_url).path).suffix.lower()
+            if media_type != "VIDEO" or not mime.startswith("video/"):
+                continue
+            if ext not in {".webm", ".ogv", ".ogg", ".mp4", ".m4v"}:
+                continue
+            if not file_url.startswith("https://upload.wikimedia.org/"):
+                continue
+            size = int(info.get("size") or 0)
+            if size and size > 45 * 1024 * 1024:
+                continue
+
+            description = html.unescape(re.sub(
+                r"<[^>]+>", " ", str((meta.get("ImageDescription") or {}).get("value") or "")
+            )).strip()
+            author = html.unescape(re.sub(
+                r"<[^>]+>", " ", str((meta.get("Artist") or {}).get("value") or "")
+            )).strip()
+            searchable = f"{title} {description}"
+            asset_terms = {
+                word.lower() for word in re.findall(r"[A-Za-z0-9]{3,}", searchable)
+                if word.lower() not in stop
+            }
+            overlap = len(story_terms & asset_terms)
+            score = overlap / max(1, len(story_terms))
+            if score < 0.08:
+                continue
+            candidates.append((score, page, info, license_name, license_url, author, description))
+
+    candidates.sort(key=lambda row: row[0], reverse=True)
+    for score, page, info, license_name, license_url, author, description in candidates[:4]:
+        title = html.unescape(str(page.get("title") or "Wikimedia Commons video"))
+        file_url = str(info.get("url") or "")
+        ext = Path(urlsplit(file_url).path).suffix.lower()
+        target = VIDEO_DIR / f"story_{index:02}_commons_broll{ext}"
+        try:
+            response = requests.get(file_url, headers=headers, stream=True, timeout=(15, 90))
+            response.raise_for_status()
+            total = 0
+            with target.open("wb") as output:
+                for chunk in response.iter_content(chunk_size=256 * 1024):
+                    if not chunk:
+                        continue
+                    total += len(chunk)
+                    if total > 45 * 1024 * 1024:
+                        raise ValueError("Commons video exceeded the 45 MB safety limit.")
+                    output.write(chunk)
+            response.close()
+            if total < 100_000:
+                raise ValueError("Commons video file is unexpectedly small.")
+
+            probe = subprocess.run(
+                ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                 "-of", "default=noprint_wrappers=1:nokey=1", str(target)],
+                capture_output=True, text=True, timeout=25
+            )
+            clip_duration = float(probe.stdout.strip()) if probe.returncode == 0 and probe.stdout.strip() else 0
+            if clip_duration < 4:
+                raise ValueError("Commons video is too short or unreadable.")
+
+            landing = str(info.get("descriptionurl") or "")
+            IMAGE_ATTRIBUTIONS.append(
+                f"Wikimedia Commons illustrative video (not confirmed footage of the reported event) | "
+                f"{title} | {author or 'Author not listed'} | {license_name} | "
+                f"{license_url} | {landing}"
+            )
+            print("WIKIMEDIA COMMONS MOVING B-ROLL SELECTED:", title,
+                  "| license:", license_name, "| duration:", round(clip_duration, 2),
+                  "| relevance:", round(score, 3))
+            return target
+        except Exception as error:
+            target.unlink(missing_ok=True)
+            print("Commons video candidate rejected:", type(error).__name__, str(error)[:150])
+    print("Wikimedia Commons video: no sufficiently relevant, rights-cleared clip found.")
+    return None
+
+
 def download_pixabay_visual(headline, segment, index, visual_no):
     """Optional Pixabay image search. Requires a user-configured free API key."""
     key = os.getenv("PIXABAY_API_KEY", "").strip()
@@ -3092,14 +3248,20 @@ def make_video(headline, script, index, news_image=None, summary=""):
     ass = filter_path(ass_path)
     dvids_clip = DVIDS_VIDEO_CLIPS.get(index)
     pexels_clip = None
-    mixkit_clip = None  # Mixkit is outside the approved 12-source policy; disabled.
-    try:
-        if not (dvids_clip and Path(dvids_clip).exists()):
+    commons_clip = None
+    mixkit_clip = None  # Local Mixkit files remain disabled until policy approval.
+    if not (dvids_clip and Path(dvids_clip).exists()):
+        try:
             pexels_clip = download_pexels_video_clip(headline, summary, index)
             if pexels_clip and Path(pexels_clip).exists():
                 PEXELS_VIDEO_CLIPS[index] = pexels_clip
-    except Exception as pexels_error:
-        print("Pexels topical moving B-roll selection skipped:", type(pexels_error).__name__, str(pexels_error)[:150])
+        except Exception as pexels_error:
+            print("Pexels topical moving B-roll selection skipped:", type(pexels_error).__name__, str(pexels_error)[:150])
+    if not (dvids_clip and Path(dvids_clip).exists()) and not (pexels_clip and Path(pexels_clip).exists()):
+        try:
+            commons_clip = download_commons_video_clip(headline, summary, index)
+        except Exception as commons_error:
+            print("Wikimedia Commons moving B-roll selection skipped:", type(commons_error).__name__, str(commons_error)[:150])
     prefer_animated_slideshow = os.getenv("PREFER_ANIMATED_STORY_SLIDESHOW", "false").strip().lower() in ("1", "true", "yes")
     if (not prefer_animated_slideshow) and dvids_clip and Path(dvids_clip).exists():
         # Optional documentary footage mode. The default uses story-specific animated scenes.
@@ -3131,6 +3293,21 @@ def make_video(headline, script, index, news_image=None, summary=""):
             "fontsize=21:fontcolor=0xFFE2A8:x=68:y=358"
         )
         print("VIDEO VISUAL SOURCE: Pexels topical illustrative moving B-roll (not footage of the reported event).")
+    elif (not prefer_animated_slideshow) and commons_clip and Path(commons_clip).exists():
+        video_filter = (
+            "scale=1080:1920:force_original_aspect_ratio=increase,"
+            "crop=1080:1920,setsar=1,fps=25,"
+            "eq=contrast=1.045:saturation=1.08:brightness=-0.008,"
+            "unsharp=5:5:0.35:3:3:0.15,vignette=PI/5,"
+            f"ass=filename='{ass}':fontsdir='/usr/share/fonts/truetype/dejavu',"
+            "fade=t=in:st=0:d=0.35,"
+            f"fade=t=out:st={max(0, duration - 0.45):.3f}:d=0.45,"
+            "drawbox=x=48:y=345:w=640:h=48:color=0x07172D@0.88:t=fill,"
+            "drawtext=text='ILLUSTRATIVE COMMONS FOOTAGE':"
+            "fontfile='/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf':"
+            "fontsize=21:fontcolor=0xFFE2A8:x=68:y=358"
+        )
+        print("VIDEO VISUAL SOURCE: Wikimedia Commons openly licensed illustrative moving footage.")
     elif (not prefer_animated_slideshow) and mixkit_clip and Path(mixkit_clip).exists():
         video_filter = (
             "scale=1080:1920:force_original_aspect_ratio=increase,"
@@ -3212,6 +3389,9 @@ def make_video(headline, script, index, news_image=None, summary=""):
                              "-i", str(audio_path)]
         elif pexels_clip and Path(pexels_clip).exists():
             ffmpeg_inputs = ["ffmpeg", "-y", "-stream_loop", "-1", "-i", str(pexels_clip),
+                             "-i", str(audio_path)]
+        elif commons_clip and Path(commons_clip).exists():
+            ffmpeg_inputs = ["ffmpeg", "-y", "-stream_loop", "-1", "-i", str(commons_clip),
                              "-i", str(audio_path)]
         elif mixkit_clip and Path(mixkit_clip).exists():
             ffmpeg_inputs = ["ffmpeg", "-y", "-stream_loop", "-1", "-i", str(mixkit_clip),
