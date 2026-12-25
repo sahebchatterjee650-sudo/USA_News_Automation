@@ -2529,14 +2529,40 @@ def _pexels_broll_query(headline, summary=""):
     return "sports stadium athletes training"
 
 
+def _pexels_news_broll_query(headline, summary=""):
+    """Choose topical illustrative stock B-roll; never present it as footage of the reported event."""
+    text = f"{headline or ''} {summary or ''}".lower()
+    mappings = [
+        (("cricket", "ipl", "icc", "bcci", "t20", "test match"), "cricket stadium players training"),
+        (("football", "soccer", "fifa", "uefa", "premier league"), "football soccer stadium training"),
+        (("tennis", "atp", "wta", "grand slam"), "tennis court player training"),
+        (("badminton", "bwf"), "badminton player training"),
+        (("formula 1", "formula one", "f1", "motogp", "motorsport"), "motorsport racing circuit"),
+        (("basketball", "nba", "wnba", "fiba"), "basketball court players training"),
+        (("olympic", "athletics", "marathon", "track and field"), "athletics track training"),
+        (("space", "nasa", "rocket", "spacex", "satellite"), "rocket launch space center"),
+        (("storm", "hurricane", "tornado", "flood", "wildfire", "weather"), "storm clouds rain city weather"),
+        (("military", "pentagon", "defense", "navy", "air force"), "military aircraft naval ship training"),
+        (("white house", "congress", "senate", "president", "election", "politic", "court", "law"), "united states capitol white house government building"),
+        (("stock", "market", "economy", "bank", "inflation", "jobs", "business", "company", "trade"), "wall street stock exchange business district"),
+        (("artificial intelligence", " ai ", "technology", "chip", "cyber", "software"), "technology data center computer chip"),
+        (("health", "hospital", "medicine", "public health"), "hospital healthcare medical professionals"),
+        (("climate", "environment", "wildlife", "national park", "nature"), "american national park wildlife nature"),
+    ]
+    for terms, query in mappings:
+        if any(term in text for term in terms):
+            return query
+    return "american city skyline people transportation documentary b roll"
+
+
 def download_pexels_video_clip(headline, summary, index):
-    """Fetch one short Pexels B-roll clip and preserve creator/source attribution."""
+    """Fetch topical Pexels stock B-roll; clearly label it as illustrative, not event footage."""
     key = os.getenv("PEXELS_API_KEY", "").strip()
     if not key:
         print("Pexels video B-roll skipped: PEXELS_API_KEY is not configured.")
         return None
-    query = _pexels_broll_query(headline, summary)
-    headers = {"Authorization": key, "User-Agent": "DigitalOrbitNewsBot/1.6"}
+    query = _pexels_news_broll_query(headline, summary)
+    headers = {"Authorization": key, "User-Agent": "DigitalOrbitNewsBot/1.7"}
     try:
         response = requests.get(
             "https://api.pexels.com/v1/videos/search",
@@ -2564,36 +2590,35 @@ def download_pexels_video_clip(headline, summary, index):
             ))
             clip_path = VIDEO_DIR / f"story_{index:02}_pexels_broll.mp4"
             clip_response = requests.get(
-                files[0]["link"], headers={"User-Agent": "DigitalOrbitNewsBot/1.6"},
+                files[0]["link"], headers={"User-Agent": "DigitalOrbitNewsBot/1.7"},
                 timeout=(15, 45), stream=True,
             )
             clip_response.raise_for_status()
-            content = bytearray()
+            content_bytes = bytearray()
             for chunk in clip_response.iter_content(chunk_size=256 * 1024):
                 if not chunk:
                     continue
-                content.extend(chunk)
-                if len(content) > 30 * 1024 * 1024:
+                content_bytes.extend(chunk)
+                if len(content_bytes) > 30 * 1024 * 1024:
                     raise ValueError("Pexels video exceeded the 30 MB safety limit.")
-            if len(content) < 100_000 or b"ftyp" not in content[:32]:
+            if len(content_bytes) < 100_000 or b"ftyp" not in content_bytes[:32]:
                 raise ValueError("Pexels response is not a valid MP4 file.")
-            clip_path.write_bytes(content)
+            clip_path.write_bytes(content_bytes)
             user = video.get("user") or {}
             creator = user.get("name") or "Pexels creator"
             creator_url = user.get("url") or ""
             source_url = video.get("url") or "https://www.pexels.com"
             IMAGE_ATTRIBUTIONS.append(
-                f"Pexels video B-roll (not match footage) | {creator} | "
-                f"{creator_url} | {source_url} | Pexels License | "
-                "Photos provided by Pexels: https://www.pexels.com"
+                f"Pexels illustrative stock B-roll (not footage of the reported event) | "
+                f"{creator} | {creator_url} | {source_url} | Pexels License | "
+                "Photos and videos provided by Pexels: https://www.pexels.com"
             )
-            print("PEXELS REAL MOVING B-ROLL SELECTED:", video_id, "|", query,
+            print("PEXELS TOPICAL MOVING B-ROLL SELECTED:", video_id, "|", query,
                   "|", duration, "seconds | creator:", creator)
             return clip_path
     except Exception as error:
-        print("Pexels video B-roll unavailable:", type(error).__name__, str(error)[:180])
+        print("Pexels moving B-roll unavailable:", type(error).__name__, str(error)[:180])
     return None
-
 
 def download_pixabay_visual(headline, segment, index, visual_no):
     """Optional Pixabay image search. Requires a user-configured free API key."""
@@ -3069,14 +3094,13 @@ def make_video(headline, script, index, news_image=None, summary=""):
     pexels_clip = None
     mixkit_clip = None  # Mixkit is outside the approved 12-source policy; disabled.
     try:
-        from news_quality_gate import classify_category
-        if classify_category(headline) == "SPORTS" and not (dvids_clip and Path(dvids_clip).exists()):
+        if not (dvids_clip and Path(dvids_clip).exists()):
             pexels_clip = download_pexels_video_clip(headline, summary, index)
             if pexels_clip and Path(pexels_clip).exists():
                 PEXELS_VIDEO_CLIPS[index] = pexels_clip
     except Exception as pexels_error:
-        print("Pexels sports B-roll selection skipped:", type(pexels_error).__name__, str(pexels_error)[:150])
-    prefer_animated_slideshow = os.getenv("PREFER_ANIMATED_STORY_SLIDESHOW", "true").strip().lower() in ("1", "true", "yes")
+        print("Pexels topical moving B-roll selection skipped:", type(pexels_error).__name__, str(pexels_error)[:150])
+    prefer_animated_slideshow = os.getenv("PREFER_ANIMATED_STORY_SLIDESHOW", "false").strip().lower() in ("1", "true", "yes")
     if (not prefer_animated_slideshow) and dvids_clip and Path(dvids_clip).exists():
         # Optional documentary footage mode. The default uses story-specific animated scenes.
         # broadcast graphics remain layered on top.
@@ -3100,7 +3124,13 @@ def make_video(headline, script, index, news_image=None, summary=""):
             "fade=t=in:st=0:d=0.35,"
             f"fade=t=out:st={max(0, duration - 0.45):.3f}:d=0.45"
         )
-        print("VIDEO VISUAL SOURCE: Pexels licensed moving sports B-roll (not match footage).")
+        video_filter += (
+            ",drawbox=x=48:y=345:w=600:h=48:color=0x07172D@0.88:t=fill,"
+            "drawtext=text='ILLUSTRATIVE STOCK FOOTAGE':"
+            "fontfile='/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf':"
+            "fontsize=21:fontcolor=0xFFE2A8:x=68:y=358"
+        )
+        print("VIDEO VISUAL SOURCE: Pexels topical illustrative moving B-roll (not footage of the reported event).")
     elif (not prefer_animated_slideshow) and mixkit_clip and Path(mixkit_clip).exists():
         video_filter = (
             "scale=1080:1920:force_original_aspect_ratio=increase,"
