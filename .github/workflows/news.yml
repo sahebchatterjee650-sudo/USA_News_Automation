@@ -102,7 +102,7 @@ jobs:
           ffprobe -version
 
           python -c "import feedparser, edge_tts; from PIL import Image; print('Core packages are ready; Gemini is optional.')"
-          python -m py_compile main.py trend_scanner.py weather_report.py youtube_upload.py news_quality_gate.py scheduling.py api_health_check.py data_gov.py
+          python -m py_compile main.py trend_scanner.py weather_report.py youtube_upload.py instagram_reels.py news_quality_gate.py scheduling.py api_health_check.py data_gov.py
 
       # =================================
       # UNIFIED PROVIDER PREFLIGHT
@@ -168,6 +168,10 @@ jobs:
           # Live/search candidates are metadata only. Do not reuse DVIDS footage until each asset is explicitly cleared.
           DVIDS_AUTO_USE_APPROVED: "false"
           YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+          INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
+          INSTAGRAM_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
+          INSTAGRAM_GRAPH_API_VERSION: "v27.0"
+          INSTAGRAM_AUTO_PUBLISH: "true"
 
           BATCH_NUMBER: ${{ env.BATCH_NUMBER }}
           MAX_STORIES: ${{ env.MAX_STORIES }}
