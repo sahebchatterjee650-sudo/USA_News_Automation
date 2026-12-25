@@ -7,11 +7,11 @@ never be represented as documentary evidence.
 
 APPROVED_VIDEO_SOURCES = (
     "NASA", "NPS", "DVIDS", "Pexels", "Pixabay", "Smithsonian",
-    "NOAA", "USGS", "NARA", "Library of Congress", "NSF", "EPA",
+    "NOAA", "USGS", "NARA", "Library of Congress", "NSF", "EPA", "Wikimedia Commons",
 )
 
 # Confirmed video-retrieval paths in the current production repository.
-IMPLEMENTED_VIDEO_SOURCES = ("NASA", "NPS", "DVIDS", "Pexels", "NOAA", "Library of Congress", "USGS", "NARA", "EPA", "NSF")
+IMPLEMENTED_VIDEO_SOURCES = ("NASA", "NPS", "DVIDS", "Pexels", "NOAA", "Library of Congress", "USGS", "NARA", "EPA", "NSF", "Wikimedia Commons")
 
 # These providers currently supply still visuals, not verified video retrieval.
 IMPLEMENTED_STILL_VISUAL_SOURCES = ("Pixabay", "Smithsonian")
