@@ -1354,29 +1354,48 @@ def generate_free_ai_news_image(headline, scene_text, index, visual_no=0):
         "court", "judge", "lawsuit", "election", "campaign", "politic",
         "war", "military", "terror", "shooting", "police", "immigration",
     ))
+    shot_styles = (
+        "wide establishing shot with strong environmental depth and natural perspective",
+        "medium documentary shot showing the subject in its real-world setting",
+        "tight cinematic detail shot focused on a relevant object, material, or mechanism",
+        "three-quarter angle with layered foreground, subject, and background",
+        "elevated wide view showing the surrounding environment and scale",
+        "environmental portrait-style composition without an identifiable person's face",
+    )
+    shot_style = shot_styles[(max(1, int(visual_no)) - 1) % len(shot_styles)]
     if high_risk_news:
         visual_direction = (
-            "Use a non-identifiable contextual setting only: an empty US Senate chamber, "
-            "the exterior of the US Capitol, an empty government corridor, or a wide "
-            "architectural view. Do not show people, politicians, officials, faces, "
-            "press conferences, podium speakers, documents, papers, signs, or screens. "
-            "Do not depict the reported event as if it were a real photograph."
+            "Use a non-identifiable contextual setting only: a realistic empty US Senate "
+            "chamber, the exterior of the US Capitol, an empty government corridor, "
+            "a courthouse exterior, or a wide architectural view relevant to the script. "
+            "Do not show politicians, officials, identifiable people, faces, press "
+            "conferences, podium speakers, documents, papers, signs, or readable screens. "
+            "Never fabricate a specific reported event or portray this generated image "
+            "as a real photograph of that event."
         )
     else:
         visual_direction = (
-            "Use a contextual editorial scene with no identifiable real person and "
-            "no invented specific event. Prefer objects, locations, or wide scenes "
-            "over close-up faces."
+            "Create a believable real-world editorial scene grounded in the supplied "
+            "story beat. Show plausible locations, equipment, buildings, landscapes, "
+            "workplaces, or objects that genuinely fit the topic. Do not invent a "
+            "specific incident, outcome, quote, person, or unsupported detail."
         )
     prompt = (
-        "Photorealistic AI-generated editorial illustration for a professional US "
-        "news explainer, not documentary evidence. Context: " + scene[:650] + ". "
-        + visual_direction + " "
-        "Natural lighting, realistic proportions, credible locations, subtle cinematic "
-        "contrast, detailed textures, vertical 9:16 composition. No visible text, letters, "
-        "numbers, typography, documents, paper sheets, flyers, posters, newspapers, "
-        "signs, screens with writing, logos, watermarks, graphic icons, vector art, "
-        "cartoon, diagram, or infographic. Leave all explanatory words to the video editor."
+        "Create a highly lifelike, photorealistic cinematic documentary-style still "
+        "for a premium American news explainer. This is an AI-generated contextual "
+        "illustration, never documentary evidence. STORY CONTEXT: " + scene[:650] + ". "
+        "SHOT COMPOSITION: " + shot_style + ". " + visual_direction + " "
+        "The image must look like a real professional on-location photograph: physically "
+        "accurate materials and proportions, believable architecture and machinery, "
+        "natural imperfect details, realistic atmospheric perspective, authentic "
+        "environmental lighting, subtle filmic contrast, true-to-life color, crisp "
+        "subject detail, natural depth of field, realistic lens rendering, carefully "
+        "composed foreground and background. Avoid glossy CGI, plastic textures, "
+        "overprocessed HDR, fantasy styling, artificial glow, fake motion blur, "
+        "overly dramatic effects, and stock-photo posing. Vertical 9:16 framing. "
+        "No text, letters, numbers, typography, captions, logos, watermarks, graphic "
+        "icons, vector art, cartoon, diagram, infographic, posters, or readable screens. "
+        "Leave all explanatory words to the video editor."
     )
     try:
         from gradio_client import Client
