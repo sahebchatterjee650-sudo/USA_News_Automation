@@ -2044,16 +2044,31 @@ def create_background(headline, index, news_image=None, output_path=None,
     background = Image.new("RGB", (WIDTH, HEIGHT), (5, 12, 27))
     draw = ImageDraw.Draw(background)
 
-    # Deep broadcast gradient; category accent changes the visual identity
-    # so every topic does not look like the same generic blue news card.
-    for y in range(HEIGHT):
-        blend = y / HEIGHT
-        color = (
-            int(4 + accent[0] * 0.035 * blend),
-            int(10 + accent[1] * 0.045 * blend),
-            int(25 + accent[2] * 0.10 * blend),
-        )
-        draw.line((0, y, WIDTH, y), fill=color)
+    # Cinematic, full-frame scene treatment: each slide uses its own
+    # narration-matched image as the background instead of a small repeated card.
+    photo_ready = False
+    if news_image is not None and Path(news_image).exists():
+        try:
+            photo = Image.open(news_image).convert("RGB")
+            background = ImageOps.fit(
+                photo, (WIDTH, HEIGHT), method=Image.Resampling.LANCZOS,
+                centering=(0.5, 0.42 if (scene_number or 1) % 2 else 0.52)
+            )
+            # Broadcast-safe darkening keeps captions readable without hiding the scene.
+            shade = Image.new("RGB", (WIDTH, HEIGHT), (3, 9, 20))
+            background = Image.blend(background, shade, 0.34)
+            photo_ready = True
+        except Exception as error:
+            print("Cinematic scene image could not be loaded:", str(error)[:150])
+    if not photo_ready:
+        for y in range(HEIGHT):
+            blend = y / HEIGHT
+            color = (
+                int(4 + accent[0] * 0.035 * blend),
+                int(10 + accent[1] * 0.045 * blend),
+                int(25 + accent[2] * 0.10 * blend),
+            )
+            draw.line((0, y, WIDTH, y), fill=color)
 
     # Top identity bar.
     draw.rectangle((0, 0, WIDTH, 225), fill=(3, 8, 19))
@@ -2077,39 +2092,27 @@ def create_background(headline, index, news_image=None, output_path=None,
     draw.text((926, 297), "TOP STORY", font=get_font(24, True),
               fill="white", anchor="mm")
 
-    # A distinct, large hero frame. If an image is unavailable, retain a
-    # designed illustration panel rather than leaving a blank placeholder.
-    draw.rounded_rectangle((38, 365, 1042, 1285), radius=32,
-                           fill=(10, 24, 43), outline=accent, width=5)
+    # Full-screen cinematic image is already the canvas. Add a small,
+    # persistent disclosure so illustrative material is never mistaken for event footage.
     if news_image is not None and Path(news_image).exists():
-        try:
-            photo = Image.open(news_image).convert("RGB")
-            photo = ImageOps.fit(photo, (960, 640),
-                                 method=Image.Resampling.LANCZOS,
-                                 centering=(0.5, 0.42))
-            background.paste(photo, (60, 390))
-            if Path(news_image).name.startswith("ai_visual_"):
-                # Make synthetic imagery visible to viewers, not just in upload metadata.
-                draw = ImageDraw.Draw(background)
-                draw.rounded_rectangle(
-                    (78, 406, 400, 456), radius=12,
-                    fill=(5, 12, 26), outline=(255, 195, 65), width=2
-                )
-                draw.text(
-                    (96, 419), "AI-GENERATED VISUAL",
-                    font=get_font(20, True), fill=(255, 225, 150)
-                )
-        except Exception as error:
-            print("Could not place story image:", str(error)[:180])
-            draw = ImageDraw.Draw(background)
-            draw.text((540, 820), category, font=get_font(48, True),
-                      fill=accent, anchor="mm")
+        image_name = Path(news_image).name.lower()
+        if image_name.startswith("ai_visual_"):
+            disclosure = "AI-GENERATED ILLUSTRATION"
+        elif image_name.startswith("news_image_"):
+            disclosure = "EDITORIAL ILLUSTRATION"
+        elif any(tag in image_name for tag in ("commons", "openverse", "pixabay", "smithsonian", "loc_", "nasa_")):
+            disclosure = "CONTEXTUAL / ARCHIVAL IMAGE"
+        else:
+            disclosure = "ILLUSTRATIVE IMAGE"
+        draw.rounded_rectangle((48, 355, 590, 414), radius=14,
+                               fill=(3, 10, 22), outline=(255, 205, 95), width=2)
+        draw.text((68, 371), disclosure, font=get_font(22, True),
+                  fill=(255, 226, 165))
     else:
-        # A clean category-colored editorial fallback.
-        draw.ellipse((220, 510, 860, 1150), outline=accent, width=18)
-        draw.ellipse((330, 620, 750, 1040), fill=(13, 42, 70))
-        draw.text((540, 820), category, font=get_font(44, True),
-                  fill=(240, 248, 255), anchor="mm")
+        draw.rounded_rectangle((48, 355, 590, 414), radius=14,
+                               fill=(3, 10, 22), outline=accent, width=2)
+        draw.text((68, 371), "EDITORIAL GRAPHIC", font=get_font(22, True),
+                  fill=(240, 248, 255))
 
     draw = ImageDraw.Draw(background)
 
@@ -3135,16 +3138,15 @@ def get_story_visuals(headline, summary, script, index, fallback_image=None):
 
     print("Distinct photorealistic/licensed scene visuals prepared:", len(unique))
     print("Licensed photo attributions collected:", len(IMAGE_ATTRIBUTIONS))
-    # One story-specific image is an acceptable last-resort fallback.
-    # FFmpeg applies a slow zoom/pan, captions and broadcast graphics, so a
-    # provider outage no longer discards an otherwise validated news Short.
-    # Never duplicate a still or claim editorial artwork is real event footage.
-    minimum_visuals = 1
+    # A multi-scene Short must have several genuinely distinct visuals.
+    # Never stretch one photo into fake variety or imply an illustration is footage.
+    minimum_visuals = 3
     if len(unique) < minimum_visuals:
         print(
             "STORY VISUAL QC FAILED: only", len(unique),
-            "usable story-specific visuals available; at least", minimum_visuals,
-            "is required. Story skipped rather than padding with duplicates."
+            "distinct story visuals available; at least", minimum_visuals,
+            "are required for the multi-slide cinematic format. Story skipped "
+            "rather than repeating a still or presenting artwork as documentary footage."
         )
         return []
     if len(unique) < 5:
