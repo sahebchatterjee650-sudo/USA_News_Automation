@@ -84,6 +84,9 @@ Dialogue: 0,0:00:00.00,0:00:07.00,Default,,0,0,0,,{\\an5\\pos(540,1510)}DIGITAL 
         self.assertIn('CONTEXTUAL / ARCHIVAL IMAGE', source)
         self.assertIn('Cinematic, full-frame scene treatment', source)
         self.assertIn('rather than repeating a still', source)
+        self.assertIn('highly lifelike, photorealistic cinematic documentary-style still', source)
+        self.assertIn('SHOT COMPOSITION:', source)
+        self.assertIn('real professional on-location photograph', source)
 
     def test_approved_video_source_allowlist(self):
         from footage_policy import (
