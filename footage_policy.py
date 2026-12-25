@@ -37,3 +37,17 @@ def source_status():
         "ai_visuals_are_separate_fallback": True,
         "unlisted_sources_blocked": True,
     }
+
+
+def is_commons_video_license_allowed(license_name, license_url=""):
+    """Allow only reusable commercial licenses with no ShareAlike/NC/ND obligations."""
+    import re
+    name = re.sub(r"\s+", " ", str(license_name or "").strip().lower())
+    url = str(license_url or "").strip().lower()
+    if name in {"cc0", "cc0 1.0"}:
+        return "creativecommons.org/publicdomain/zero/" in url
+    if name in {"public domain", "public domain mark"}:
+        return not url or "publicdomain" in url
+    if name in {"cc by 4.0", "cc by 3.0", "cc-by 4.0", "cc-by 3.0"}:
+        return bool(re.search(r"creativecommons\.org/licenses/by/(4\.0|3\.0)", url))
+    return False
