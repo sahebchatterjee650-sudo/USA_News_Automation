@@ -31,6 +31,7 @@ jobs:
       HOURLY_NEWS_MODE: "true"
       BREAKING_NEWS_MODE: "false"
       ENABLE_HF_IMAGE_GENERATION: "false"
+      PREFER_ANIMATED_STORY_SLIDESHOW: "true"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
