@@ -2313,26 +2313,42 @@ def create_background(headline, index, news_image=None, output_path=None,
 # =========================================================
 
 async def create_voice(script, path, voice):
-    """Use Edge TTS first, then local eSpeak if the network TTS is unavailable."""
+    """Create narration and verify its real duration before accepting the voice file."""
     last_error = None
+
+    def measured_duration(audio_path):
+        probe = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", str(audio_path)],
+            capture_output=True, text=True, timeout=25,
+        )
+        return float(probe.stdout.strip()) if probe.returncode == 0 and probe.stdout.strip() else 0.0
+
     for attempt in range(2):
         try:
             if path.exists():
                 path.unlink()
-            # Slower narration gives 100-120 word explainers enough
-            # runtime to meet the 30-second Shorts minimum without padding facts.
             communicator = edge_tts.Communicate(script, voice, rate="-5%")
             await asyncio.wait_for(communicator.save(str(path)), timeout=120)
             if path.exists() and path.stat().st_size > 5000:
-                return
-            raise RuntimeError("Edge TTS returned an empty audio file.")
+                duration = measured_duration(path)
+                if 30.0 <= duration <= 60.0:
+                    print(f"VOICE DURATION VERIFIED: {duration:.2f}s (Edge TTS)")
+                    return
+                last_error = RuntimeError(
+                    f"Edge TTS duration {duration:.2f}s outside 30-60s; trying local voice."
+                )
+                print("Edge TTS duration rejected:", str(last_error))
+            else:
+                raise RuntimeError("Edge TTS returned an empty audio file.")
         except Exception as error:
             last_error = error
             print(f"Edge TTS attempt {attempt + 1}/2 failed:", str(error)[:240])
-            if path.exists():
-                path.unlink()
-            if attempt == 0:
-                await asyncio.sleep(2)
+        if path.exists():
+            path.unlink()
+        if attempt == 0:
+            await asyncio.sleep(2)
+
     engine = shutil.which("espeak-ng") or shutil.which("espeak")
     if engine:
         wav_path = path.with_suffix(".wav")
@@ -2342,14 +2358,18 @@ async def create_voice(script, path, voice):
             subprocess.run(["ffmpeg", "-y", "-i", str(wav_path), "-codec:a", "libmp3lame",
                             "-b:a", "128k", str(path)],
                            check=True, capture_output=True, text=True, timeout=90)
-            if path.exists() and path.stat().st_size > 5000:
-                print("VOICE CREATED using local eSpeak fallback.")
+            duration = measured_duration(path) if path.exists() else 0.0
+            if path.exists() and path.stat().st_size > 5000 and 30.0 <= duration <= 60.0:
+                print(f"VOICE DURATION VERIFIED: {duration:.2f}s (local eSpeak fallback)")
                 return
+            raise RuntimeError(f"Local eSpeak duration {duration:.2f}s outside 30-60s.")
         except Exception as fallback_error:
             print("Local eSpeak fallback failed:", str(fallback_error)[:300])
         finally:
             wav_path.unlink(missing_ok=True)
-    raise RuntimeError(f"All TTS methods failed. Edge TTS: {last_error}")
+            if path.exists():
+                path.unlink()
+    raise RuntimeError(f"All TTS methods failed duration verification. Edge TTS: {last_error}")
 
 
 def get_voice(index):
