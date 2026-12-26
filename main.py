@@ -2155,17 +2155,27 @@ def create_background(headline, index, news_image=None, output_path=None,
                 raise ValueError(
                     f"Source image too small for full-screen video: {photo.width}x{photo.height}"
                 )
-            background = ImageOps.fit(
-                photo, (WIDTH, HEIGHT), method=Image.Resampling.LANCZOS,
-                centering=(0.5, 0.42 if (scene_number or 1) % 2 else 0.52)
+            # Fill the canvas with a softly blurred copy, then place the sharp,
+            # uncropped source photo on top. This avoids destructive 16:9-to-9:16 crops.
+            blurred_fill = ImageOps.fit(
+                photo, (WIDTH, HEIGHT), method=Image.Resampling.LANCZOS
+            ).filter(ImageFilter.GaussianBlur(radius=26))
+            background = Image.blend(
+                blurred_fill,
+                Image.new("RGB", (WIDTH, HEIGHT), (3, 9, 20)),
+                0.30
             )
-            # Recover fine edges after the vertical crop/upscale, without creating halos.
-            background = background.filter(
-                ImageFilter.UnsharpMask(radius=1.6, percent=145, threshold=3)
+            foreground = photo.copy()
+            foreground.thumbnail((WIDTH - 72, HEIGHT - 520), Image.Resampling.LANCZOS)
+            foreground = foreground.filter(
+                ImageFilter.UnsharpMask(radius=1.5, percent=130, threshold=3)
             )
-            # Keep the photo bright enough to retain detail; captions are layered separately.
-            shade = Image.new("RGB", (WIDTH, HEIGHT), (3, 9, 20))
-            background = Image.blend(background, shade, 0.18)
+            x = (WIDTH - foreground.width) // 2
+            y = 470 + (HEIGHT - 520 - foreground.height) // 2
+            # A restrained dark frame separates the sharp photo from the backdrop.
+            frame = Image.new("RGB", (foreground.width + 12, foreground.height + 12), (2, 8, 18))
+            background.paste(frame, (x - 6, y - 6))
+            background.paste(foreground, (x, y))
             photo_ready = True
         except Exception as error:
             print("Cinematic scene image could not be loaded:", str(error)[:150])
