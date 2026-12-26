@@ -2454,7 +2454,7 @@ def create_ass(script, duration, path):
                 caption += r"\N" + second
 
             caption = (
-                r"{\an5\pos(540,1390)}"
+                r"{\an5\pos(540,1535)}"
                 + caption
             )
 
@@ -3359,7 +3359,6 @@ def make_video(headline, script, index, news_image=None, summary=""):
             "crop=1080:1920,setsar=1,fps=25,"
             "eq=contrast=1.045:saturation=1.08:brightness=-0.008,"
             "unsharp=5:5:0.35:3:3:0.15,vignette=PI/5,"
-            f"ass=filename='{ass}':fontsdir='/usr/share/fonts/truetype/dejavu',"
             "fade=t=in:st=0:d=0.35,"
             f"fade=t=out:st={max(0, duration - 0.45):.3f}:d=0.45"
         )
@@ -3370,7 +3369,6 @@ def make_video(headline, script, index, news_image=None, summary=""):
             "crop=1080:1920,setsar=1,fps=25,"
             "eq=contrast=1.045:saturation=1.08:brightness=-0.008,"
             "unsharp=5:5:0.35:3:3:0.15,vignette=PI/5,"
-            f"ass=filename='{ass}':fontsdir='/usr/share/fonts/truetype/dejavu',"
             "fade=t=in:st=0:d=0.35,"
             f"fade=t=out:st={max(0, duration - 0.45):.3f}:d=0.45"
         )
@@ -3387,7 +3385,6 @@ def make_video(headline, script, index, news_image=None, summary=""):
             "crop=1080:1920,setsar=1,fps=25,"
             "eq=contrast=1.045:saturation=1.08:brightness=-0.008,"
             "unsharp=5:5:0.35:3:3:0.15,vignette=PI/5,"
-            f"ass=filename='{ass}':fontsdir='/usr/share/fonts/truetype/dejavu',"
             "fade=t=in:st=0:d=0.35,"
             f"fade=t=out:st={max(0, duration - 0.45):.3f}:d=0.45,"
             "drawbox=x=48:y=345:w=640:h=48:color=0x07172D@0.88:t=fill,"
@@ -3402,7 +3399,6 @@ def make_video(headline, script, index, news_image=None, summary=""):
             "crop=1080:1920,setsar=1,fps=25,"
             "eq=contrast=1.045:saturation=1.08:brightness=-0.008,"
             "unsharp=5:5:0.35:3:3:0.15,vignette=PI/5,"
-            f"ass=filename='{ass}':fontsdir='/usr/share/fonts/truetype/dejavu',"
             "fade=t=in:st=0:d=0.35,"
             f"fade=t=out:st={max(0, duration - 0.45):.3f}:d=0.45"
         )
@@ -3416,7 +3412,6 @@ def make_video(headline, script, index, news_image=None, summary=""):
             + f"d={max(1, round(duration * 25 / max(1, len(visuals))))}:s=1080x1920:fps=25,"
             "eq=contrast=1.045:saturation=1.08:brightness=-0.008,"
             "unsharp=5:5:0.35:3:3:0.15,vignette=PI/5,"
-            f"ass=filename='{ass}':fontsdir='/usr/share/fonts/truetype/dejavu',"
             "fade=t=in:st=0:d=0.35,"
             f"fade=t=out:st={max(0, duration - 0.45):.3f}:d=0.45"
         )
@@ -3469,6 +3464,8 @@ def make_video(headline, script, index, news_image=None, summary=""):
         "," + headline_motion_filter + "," + lower_third_filter + "," + ticker_filter
         + "," + motion_graphics_filter
     )
+    # Burn captions last so later broadcast graphics cannot cover the subtitles.
+    video_filter += f",ass=filename='{ass}':fontsdir='/usr/share/fonts/truetype/dejavu'"
     audio_filter = "highpass=f=75,loudnorm=I=-16:TP=-1.5:LRA=11"
 
     try:
