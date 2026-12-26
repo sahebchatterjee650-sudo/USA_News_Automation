@@ -160,6 +160,8 @@ jobs:
           DEEPSEEK_MODEL: ${{ vars.DEEPSEEK_MODEL || 'deepseek-chat' }}
           # Additional fallback; used only when Gemini and DeepSeek are unavailable.
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          OPENROUTER_MODEL: ${{ vars.OPENROUTER_MODEL || 'openrouter/free' }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           DVIDS_API_KEY: ${{ secrets.DVIDS_API_KEY }}
           # Optional free-tier stock-photo providers; skipped safely when keys are absent.
