@@ -204,7 +204,7 @@ def generate_deepseek_script(prompt):
                 "messages": [
                     {"role": "system", "content": (
                         "You are the editorial writer for Digital Orbit. Return only an original, factual "
-                        "120-145 word spoken YouTube Shorts narration. Use only facts in the supplied source. "
+                        "100-120 word spoken YouTube Shorts narration. Use only facts in the supplied source. "
                         "Do not add unsupported claims, dates, quotes, numbers, or motives. If evidence is "
                         "insufficient, return exactly SKIP_STORY."
                     )},
@@ -248,7 +248,7 @@ def generate_groq_script(prompt):
                         "role": "system",
                         "content": (
                             "You are the editorial writer for Digital Orbit. "
-                            "Return only an original, factual 120-145 word spoken "
+                            "Return only an original, factual 100-120 word spoken "
                             "YouTube Shorts narration. Use only facts in the "
                             "user-provided source material. Never invent facts. "
                             "If the source is insufficient, return exactly SKIP_STORY."
@@ -296,7 +296,7 @@ def generate_openrouter_script(prompt):
                 "messages": [
                     {"role": "system", "content": (
                         "You are the editorial writer for Digital Orbit. Return only an original, factual "
-                        "120-145 word spoken YouTube Shorts narration. Use only facts in the supplied source. "
+                        "100-120 word spoken YouTube Shorts narration. Use only facts in the supplied source. "
                         "Do not add unsupported claims, dates, quotes, numbers, or motives. If evidence is "
                         "insufficient, return exactly SKIP_STORY."
                     )},
@@ -2319,9 +2319,9 @@ async def create_voice(script, path, voice):
         try:
             if path.exists():
                 path.unlink()
-            # Slower narration gives 120-145 word explainers enough
+            # Slower narration gives 100-120 word explainers enough
             # runtime to meet the 30-second Shorts minimum without padding facts.
-            communicator = edge_tts.Communicate(script, voice, rate="-35%")
+            communicator = edge_tts.Communicate(script, voice, rate="-5%")
             await asyncio.wait_for(communicator.save(str(path)), timeout=120)
             if path.exists() and path.stat().st_size > 5000:
                 return
@@ -2337,7 +2337,7 @@ async def create_voice(script, path, voice):
     if engine:
         wav_path = path.with_suffix(".wav")
         try:
-            subprocess.run([engine, "-v", "en-us", "-s", "125", "-w", str(wav_path), script],
+            subprocess.run([engine, "-v", "en-us", "-s", "175", "-w", str(wav_path), script],
                            check=True, capture_output=True, text=True, timeout=90)
             subprocess.run(["ffmpeg", "-y", "-i", str(wav_path), "-codec:a", "libmp3lame",
                             "-b:a", "128k", str(path)],
@@ -3947,7 +3947,7 @@ Own-channel Analytics topic signal (directional; only categories with at least t
 {", ".join(f"{row.get('category')}: score {row.get('score')}" for row in analytics_topic_feedback()) or "not enough measured data; use the normal editorial mix"}.
 Use this only as a weak tie-breaker when choosing among equally important, equally well-sourced stories.
 Never inflate a headline or weaken verification to chase a topic score.
-Write an ORIGINAL spoken script for a 30-45 second YouTube Short (120-145 words).
+Write an ORIGINAL spoken script for a 30-45 second YouTube Short (100-120 words).
 Channel editorial mix experiment (7 days; ranking preference, never a hard quota):
 - 35% US politics, law and court decisions with clear public consequences
 - 30% geopolitics/foreign affairs when the US connection is explicitly supported
@@ -4012,7 +4012,7 @@ PUBLISHER MATERIAL:
 """
         script = generate_script(keys, prompt)
         from news_quality_gate import validate_original_narration
-        originality_ok, originality_reason = validate_original_narration(script, summary, min_words=120, max_words=145)
+        originality_ok, originality_reason = validate_original_narration(script, summary, min_words=100, max_words=120)
         if not originality_ok:
             print("ORIGINALITY / VIEWER-VALUE GATE FAILED:", headline, "|", originality_reason)
             continue
@@ -4255,7 +4255,7 @@ PUBLISHER MATERIAL:
                 else:
                     print("WEATHER SHORT SKIPPED: rendered audio/video did not pass duration or render checks.")
             else:
-                print("WEATHER SHORT SKIPPED: script length outside 120-145 words.")
+                print("WEATHER SHORT SKIPPED: script length outside 100-120 words.")
         except Exception as weather_error:
             print("WEATHER BRIEFING FAILED (news batch remains valid):", str(weather_error)[:700])
 
