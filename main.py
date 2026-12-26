@@ -310,7 +310,7 @@ def generate_openrouter_script(prompt):
         )
         response.raise_for_status()
         payload = response.json()
-        script = payload.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
+        script = extract_chat_completion_text(payload)
         if script:
             print("Script generated using OpenRouter free model router:", model)
             return script
