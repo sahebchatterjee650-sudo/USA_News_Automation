@@ -66,6 +66,16 @@ jobs:
           YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
         run: |
           python -u main.py
+          python - <<'PY'
+          from pathlib import Path
+          videos = sorted(Path("output_videos").glob("news_*.mp4"))
+          valid = [p for p in videos if p.is_file() and p.stat().st_size >= 100_000]
+          print(f"DRY-RUN VIDEO CHECK: {len(valid)} valid MP4 file(s) found.")
+          for path in valid:
+              print(f"VERIFIED MP4: {path} ({path.stat().st_size} bytes)")
+          if not valid:
+              raise SystemExit("DRY RUN FAILED: no valid MP4 was rendered; refusing a false-green workflow.")
+          PY
       - name: Save dry-run MP4 and assets
         if: always()
         uses: actions/upload-artifact@v6.0.0
