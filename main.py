@@ -314,7 +314,16 @@ def generate_openrouter_script(prompt):
         if script:
             print("Script generated using OpenRouter free model router:", model)
             return script
-        print("OpenRouter returned an empty response.")
+        choices = payload.get("choices") if isinstance(payload, dict) else None
+        first = choices[0] if isinstance(choices, list) and choices else {}
+        message = first.get("message", {}) if isinstance(first, dict) else {}
+        print(
+            "OpenRouter returned no narration text:",
+            "finish_reason=", first.get("finish_reason") if isinstance(first, dict) else None,
+            "message_keys=", sorted(message.keys()) if isinstance(message, dict) else [],
+            "provider=", payload.get("provider") if isinstance(payload, dict) else None,
+            "response_id=", payload.get("id") if isinstance(payload, dict) else None,
+        )
     except Exception as error:
         status = getattr(getattr(error, "response", None), "status_code", None)
         print("OpenRouter fallback failed:", status or type(error).__name__, str(error)[:250])
@@ -385,18 +394,20 @@ def generate_script(keys, prompt):
     else:
         print("Gemini unavailable or no Gemini key configured; checking free API fallback.")
 
-    print("Gemini unavailable for this story. Trying secondary providers in order.")
-    deepseek_script = generate_deepseek_script(prompt)
-    if deepseek_script:
-        return deepseek_script
+    # Prefer OpenRouter's free-model router first, as requested. Do not
+    # silently treat an empty provider response as a successful generation.
+    print("Gemini unavailable for this story. Trying OpenRouter free-model fallback first.")
+    openrouter_script = generate_openrouter_script(prompt)
+    if openrouter_script:
+        return openrouter_script
 
-    print("DeepSeek unavailable. Trying Groq fallback.")
+    print("OpenRouter unavailable or empty. Trying Groq fallback.")
     groq_script = generate_groq_script(prompt)
     if groq_script:
         return groq_script
 
-    print("Groq unavailable. Trying OpenRouter free-model fallback.")
-    return generate_openrouter_script(prompt)
+    print("Groq unavailable or empty. Trying DeepSeek fallback.")
+    return generate_deepseek_script(prompt)
 
 
 def fetch_multi_source_news():
