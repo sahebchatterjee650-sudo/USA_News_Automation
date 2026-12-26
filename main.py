@@ -161,6 +161,28 @@ def error_code(error):
     return 0
 
 
+def extract_chat_completion_text(payload):
+    """Safely extract assistant text from OpenAI-compatible provider responses."""
+    if not isinstance(payload, dict):
+        return ""
+    choices = payload.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        return ""
+    message = choices[0].get("message")
+    if not isinstance(message, dict):
+        return ""
+    content = message.get("content")
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        parts = []
+        for item in content:
+            if isinstance(item, dict) and isinstance(item.get("text"), str):
+                parts.append(item["text"])
+        return "\\n".join(parts).strip()
+    return ""
+
+
 # =========================================================
 # GEMINI SCRIPT GENERATION
 # =========================================================
@@ -194,7 +216,7 @@ def generate_deepseek_script(prompt):
         )
         response.raise_for_status()
         payload = response.json()
-        script = payload.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
+        script = extract_chat_completion_text(payload)
         if script:
             print("Script generated using DeepSeek fallback:", model)
             return script
@@ -241,12 +263,7 @@ def generate_groq_script(prompt):
         )
         response.raise_for_status()
         payload = response.json()
-        script = (
-            payload.get("choices", [{}])[0]
-            .get("message", {})
-            .get("content", "")
-            .strip()
-        )
+        script = extract_chat_completion_text(payload)
         if script:
             print("Script generated using free fallback API:", model)
             return script
