@@ -18,7 +18,7 @@ import requests
 
 import feedparser
 import edge_tts
-from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
+from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter, ImageFilter
 
 # Gemini is optional. The RSS-only fallback keeps the pipeline running
 # when no API key is configured or Gemini is unavailable.
@@ -2149,13 +2149,23 @@ def create_background(headline, index, news_image=None, output_path=None,
     if news_image is not None and Path(news_image).exists():
         try:
             photo = Image.open(news_image).convert("RGB")
+            # Reject undersized source photos: stretching tiny thumbnails to 1080x1920
+            # is a major cause of visibly blurry Shorts.
+            if photo.width < 900 or photo.height < 600:
+                raise ValueError(
+                    f"Source image too small for full-screen video: {photo.width}x{photo.height}"
+                )
             background = ImageOps.fit(
                 photo, (WIDTH, HEIGHT), method=Image.Resampling.LANCZOS,
                 centering=(0.5, 0.42 if (scene_number or 1) % 2 else 0.52)
             )
-            # Broadcast-safe darkening keeps captions readable without hiding the scene.
+            # Recover fine edges after the vertical crop/upscale, without creating halos.
+            background = background.filter(
+                ImageFilter.UnsharpMask(radius=1.6, percent=145, threshold=3)
+            )
+            # Keep the photo bright enough to retain detail; captions are layered separately.
             shade = Image.new("RGB", (WIDTH, HEIGHT), (3, 9, 20))
-            background = Image.blend(background, shade, 0.34)
+            background = Image.blend(background, shade, 0.18)
             photo_ready = True
         except Exception as error:
             print("Cinematic scene image could not be loaded:", str(error)[:150])
