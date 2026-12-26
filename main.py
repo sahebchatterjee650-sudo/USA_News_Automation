@@ -18,7 +18,7 @@ import requests
 
 import feedparser
 import edge_tts
-from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter, ImageFilter
+from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
 
 # Gemini is optional. The RSS-only fallback keeps the pipeline running
 # when no API key is configured or Gemini is unavailable.
@@ -3288,7 +3288,7 @@ def get_story_visuals(headline, summary, script, index, fallback_image=None):
     if len(unique) < minimum_visuals:
         print(
             "STORY VISUAL QC FAILED: only", len(unique),
-            "usable scene(s) available after fallback; story skipped."
+            "usable scene(s) available after fallback; story skipped rather than repeating a still."
         )
         return []
     if len(unique) < 5:
