@@ -204,7 +204,7 @@ def generate_deepseek_script(prompt):
                 "messages": [
                     {"role": "system", "content": (
                         "You are the editorial writer for Digital Orbit. Return only an original, factual "
-                        "55-80 word spoken YouTube Shorts narration. Use only facts in the supplied source. "
+                        "65-85 word spoken YouTube Shorts narration. Use only facts in the supplied source. "
                         "Do not add unsupported claims, dates, quotes, numbers, or motives. If evidence is "
                         "insufficient, return exactly SKIP_STORY."
                     )},
@@ -296,7 +296,7 @@ def generate_openrouter_script(prompt):
                 "messages": [
                     {"role": "system", "content": (
                         "You are the editorial writer for Digital Orbit. Return only an original, factual "
-                        "55-80 word spoken YouTube Shorts narration. Use only facts in the supplied source. "
+                        "65-85 word spoken YouTube Shorts narration. Use only facts in the supplied source. "
                         "Do not add unsupported claims, dates, quotes, numbers, or motives. If evidence is "
                         "insufficient, return exactly SKIP_STORY."
                     )},
@@ -2319,9 +2319,9 @@ async def create_voice(script, path, voice):
         try:
             if path.exists():
                 path.unlink()
-            # Slightly slower narration gives 55-80 word explainers enough
+            # Slower narration gives 65-85 word explainers enough
             # runtime to meet the 30-second Shorts minimum without padding facts.
-            communicator = edge_tts.Communicate(script, voice, rate="-25%")
+            communicator = edge_tts.Communicate(script, voice, rate="-35%")
             await asyncio.wait_for(communicator.save(str(path)), timeout=120)
             if path.exists() and path.stat().st_size > 5000:
                 return
@@ -3947,7 +3947,7 @@ Own-channel Analytics topic signal (directional; only categories with at least t
 {", ".join(f"{row.get('category')}: score {row.get('score')}" for row in analytics_topic_feedback()) or "not enough measured data; use the normal editorial mix"}.
 Use this only as a weak tie-breaker when choosing among equally important, equally well-sourced stories.
 Never inflate a headline or weaken verification to chase a topic score.
-Write an ORIGINAL spoken script for a 30-45 second YouTube Short (55-80 words).
+Write an ORIGINAL spoken script for a 30-45 second YouTube Short (65-85 words).
 Channel editorial mix experiment (7 days; ranking preference, never a hard quota):
 - 35% US politics, law and court decisions with clear public consequences
 - 30% geopolitics/foreign affairs when the US connection is explicitly supported
@@ -4012,7 +4012,7 @@ PUBLISHER MATERIAL:
 """
         script = generate_script(keys, prompt)
         from news_quality_gate import validate_original_narration
-        originality_ok, originality_reason = validate_original_narration(script, summary)
+        originality_ok, originality_reason = validate_original_narration(script, summary, min_words=65, max_words=85)
         if not originality_ok:
             print("ORIGINALITY / VIEWER-VALUE GATE FAILED:", headline, "|", originality_reason)
             continue
@@ -4213,7 +4213,7 @@ PUBLISHER MATERIAL:
             print("WEATHER CITY DATA:", len(weather.get("cities", [])))
             print("WEATHER ACTIVE ALERTS:", len(weather.get("alerts", [])))
 
-            if 40 <= len(weather_script.split()) <= 85:
+            if 65 <= len(weather_script.split()) <= 85:
                 weather_index = video_count + 1
                 weather_image = create_story_illustration(
                     weather_headline, weather_summary, 800 + weather_index
@@ -4255,7 +4255,7 @@ PUBLISHER MATERIAL:
                 else:
                     print("WEATHER SHORT SKIPPED: rendered audio/video did not pass duration or render checks.")
             else:
-                print("WEATHER SHORT SKIPPED: script length outside 40-85 words.")
+                print("WEATHER SHORT SKIPPED: script length outside 65-85 words.")
         except Exception as weather_error:
             print("WEATHER BRIEFING FAILED (news batch remains valid):", str(weather_error)[:700])
 
