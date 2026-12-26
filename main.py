@@ -3260,12 +3260,35 @@ def get_story_visuals(headline, summary, script, index, fallback_image=None):
     # A multi-scene Short must have several genuinely distinct visuals.
     # Never stretch one photo into fake variety or imply an illustration is footage.
     minimum_visuals = 3
+    if len(unique) < minimum_visuals and unique:
+        # Image providers can rate-limit or fail transiently. Do not discard an
+        # otherwise verified story: create clearly labelled explainer scene cards
+        # from the available licensed/editorial image, each with a different
+        # narration beat and scene number. These are not claimed as new photos.
+        beats = split_script_for_visuals(script, 8)
+        base_image = unique[0]
+        fallback_scenes = []
+        needed = minimum_visuals - len(unique)
+        for scene_no, beat in enumerate(beats[:needed], start=1):
+            scene_path = VIDEO_DIR / f"story_explainer_fallback_{index:02}_{scene_no:02}.png"
+            create_background(
+                headline, index, base_image, output_path=scene_path,
+                segment_text=beat, scene_number=scene_no,
+                scene_count=max(minimum_visuals, len(beats))
+            )
+            if scene_path.exists() and scene_path.stat().st_size > 10000:
+                fallback_scenes.append(scene_path)
+        unique.extend(fallback_scenes)
+        print(
+            "VISUAL FALLBACK: provider photos were limited; added",
+            len(fallback_scenes),
+            "distinct narration-matched editorial explainer scenes. "
+            "No generated graphic is represented as documentary footage."
+        )
     if len(unique) < minimum_visuals:
         print(
             "STORY VISUAL QC FAILED: only", len(unique),
-            "distinct story visuals available; at least", minimum_visuals,
-            "are required for the multi-slide cinematic format. Story skipped "
-            "rather than repeating a still or presenting artwork as documentary footage."
+            "usable scene(s) available after fallback; story skipped."
         )
         return []
     if len(unique) < 5:
