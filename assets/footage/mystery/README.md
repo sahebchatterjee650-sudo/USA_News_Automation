@@ -1,0 +1,1 @@
+Place three rights-cleared MP4 clips here, named 01.mp4 through 03.mp4, matching content/mystery_sample.json scene order. Use footage you own or have permission to use. Do not add clips with unclear licensing. The renderer prefers these local files before trying Pixabay and then Pexels.
