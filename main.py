@@ -3570,8 +3570,58 @@ def make_video(headline, script, index, news_image=None, summary=""):
             print(error.stderr[-4000:])
         raise
 
-    if not video_path.exists() or video_path.stat().st_size < 100000:
-        raise RuntimeError("Slideshow video validation failed.")
+    # Validate the MP4 by probing its streams and duration, not by a
+    # brittle byte-size threshold. If the decorated render is malformed or
+    # unexpectedly tiny, retry once with a deliberately simple safe renderer.
+    def _probe_render(path):
+        if not path.exists() or path.stat().st_size < 50000:
+            return False, "missing or undersized output"
+        try:
+            check = subprocess.run(
+                ["ffprobe", "-v", "error", "-show_entries",
+                 "format=duration:stream=codec_type,width,height",
+                 "-of", "json", str(path)],
+                check=True, capture_output=True, text=True, timeout=30
+            )
+            info = json.loads(check.stdout or "{}")
+            streams = info.get("streams") or []
+            has_video = any(s.get("codec_type") == "video" for s in streams)
+            has_audio = any(s.get("codec_type") == "audio" for s in streams)
+            rendered_duration = float((info.get("format") or {}).get("duration") or 0)
+            if not has_video or not has_audio or rendered_duration < max(5.0, duration * 0.70):
+                return False, (
+                    f"streams(video={has_video}, audio={has_audio}), "
+                    f"duration={rendered_duration:.2f}s expected≈{duration:.2f}s"
+                )
+            return True, f"{rendered_duration:.2f}s, audio+video present"
+        except Exception as probe_error:
+            return False, f"ffprobe failed: {type(probe_error).__name__}: {probe_error}"
+
+    valid_render, render_reason = _probe_render(video_path)
+    if not valid_render:
+        print("DECORATED RENDER VALIDATION FAILED; retrying safe slideshow:", render_reason)
+        video_path.unlink(missing_ok=True)
+        safe_filter = (
+            "scale=1080:1920:force_original_aspect_ratio=increase,"
+            "crop=1080:1920,setsar=1,fps=25,format=yuv420p"
+        )
+        if ass_path.exists():
+            safe_filter += f",ass=filename='{filter_path(ass_path)}':fontsdir='/usr/share/fonts/truetype/dejavu'"
+        run_command([
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_path),
+            "-i", str(audio_path), "-vf", safe_filter,
+            "-af", "highpass=f=75,loudnorm=I=-16:TP=-1.5:LRA=11",
+            "-t", str(duration), "-c:v", "libx264", "-preset", "veryfast",
+            "-crf", "23", "-pix_fmt", "yuv420p", "-r", "25",
+            "-c:a", "aac", "-b:a", "128k", "-shortest",
+            "-movflags", "+faststart", str(video_path)
+        ])
+        valid_render, render_reason = _probe_render(video_path)
+        if not valid_render:
+            raise RuntimeError("Safe slideshow retry failed validation: " + render_reason)
+        print("SAFE SLIDESHOW RETRY PASSED:", render_reason)
+    else:
+        print("RENDER VALIDATION PASSED:", render_reason)
     print("VIDEO CREATED:", video_path)
     print("THUMBNAIL FILE:", thumbnail_path)
     return True
