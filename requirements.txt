@@ -9,3 +9,6 @@ google-auth-httplib2
 google-genai
 gradio_client
 yt-dlp
+numpy
+soundfile
+kokoro-onnx
