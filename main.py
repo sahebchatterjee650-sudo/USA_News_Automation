@@ -3467,12 +3467,14 @@ def make_video(headline, script, index, news_image=None, summary=""):
         )
         print("VIDEO VISUAL SOURCE: manually curated Mixkit Free License footage.")
     else:
+        # The concat demuxer already assigns an explicit duration to every
+        # cover/story slide. Do NOT apply zoompan here: zoompan's per-input
+        # frame duplication can collapse the concat timeline (e.g. a 47s
+        # narration becoming a ~15s MP4). Preserve the concat timestamps and
+        # render at a constant 25 fps instead.
         video_filter = (
             "scale=1080:1920:force_original_aspect_ratio=increase,"
-            "crop=1080:1920,setsar=1,"
-            "zoompan=z='1+0.045*(0.5-0.5*cos(PI*on/100))':"
-            + ("x='iw/2-(iw/zoom/2)+sin(on/85)*24':y='ih/2-(ih/zoom/2)-cos(on/110)*18':" if index % 2 else "x='iw/2-(iw/zoom/2)-sin(on/85)*24':y='ih/2-(ih/zoom/2)+cos(on/110)*18':")
-            + f"d={max(1, round(duration * 25 / max(1, len(visuals))))}:s=1080x1920:fps=25,"
+            "crop=1080:1920,setsar=1,fps=25,"
             "eq=contrast=1.045:saturation=1.08:brightness=-0.008,"
             "unsharp=5:5:0.35:3:3:0.15,vignette=PI/5,"
             "fade=t=in:st=0:d=0.35,"
