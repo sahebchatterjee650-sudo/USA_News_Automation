@@ -257,7 +257,12 @@ def generate_groq_script(prompt):
                     {"role": "user", "content": prompt},
                 ],
                 "temperature": 0.4,
-                "max_tokens": 900,
+                # GPT-OSS spends completion tokens on internal reasoning.
+                # Explicit low effort prevents the 900-token budget being
+                # exhausted before any visible narration is returned.
+                "reasoning_effort": "low",
+                "include_reasoning": False,
+                "max_completion_tokens": 1800,
             },
             timeout=60,
         )
@@ -303,7 +308,11 @@ def generate_openrouter_script(prompt):
                     {"role": "user", "content": prompt},
                 ],
                 "temperature": 0.3,
-                "max_tokens": 900,
+                # Free-router reasoning providers can consume the entire
+                # output budget internally. Keep reasoning minimal and reserve
+                # a larger visible-output budget for the 100-120 word script.
+                "reasoning": {"effort": "minimal"},
+                "max_tokens": 1800,
                 "stream": False,
             },
             timeout=(15, 75),
