@@ -257,7 +257,7 @@ def generate_groq_script(prompt):
                     {"role": "user", "content": prompt},
                 ],
                 "temperature": 0.4,
-                "max_tokens": 350,
+                "max_tokens": 900,
             },
             timeout=60,
         )
@@ -303,7 +303,7 @@ def generate_openrouter_script(prompt):
                     {"role": "user", "content": prompt},
                 ],
                 "temperature": 0.3,
-                "max_tokens": 350,
+                "max_tokens": 900,
                 "stream": False,
             },
             timeout=(15, 75),
