@@ -1,0 +1,1 @@
+Place five rights-cleared MP4 clips here, named 01.mp4 through 05.mp4, matching content/tech_sample.json scene order. Use footage you own or have permission to use. Do not add clips with unclear licensing. The renderer prefers these local files before trying Pixabay and then Pexels.
