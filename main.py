@@ -3607,8 +3607,14 @@ def make_video(headline, script, index, news_image=None, summary=""):
         )
         if ass_path.exists():
             safe_filter += f",ass=filename='{filter_path(ass_path)}':fontsdir='/usr/share/fonts/truetype/dejavu'"
+        # If the concat-demuxer render fails, use a deterministic single-image
+        # fallback. This keeps the verified narration, audio, and subtitles intact
+        # while avoiding a second dependency on the slideshow concat timeline.
+        fallback_visual = Path(visuals[0])
+        if not fallback_visual.exists():
+            raise RuntimeError("Safe render fallback image is missing: " + str(fallback_visual))
         run_command([
-            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_path),
+            "ffmpeg", "-y", "-loop", "1", "-framerate", "25", "-i", str(fallback_visual),
             "-i", str(audio_path), "-vf", safe_filter,
             "-af", "highpass=f=75,loudnorm=I=-16:TP=-1.5:LRA=11",
             "-t", str(duration), "-c:v", "libx264", "-preset", "veryfast",
@@ -3618,8 +3624,8 @@ def make_video(headline, script, index, news_image=None, summary=""):
         ])
         valid_render, render_reason = _probe_render(video_path)
         if not valid_render:
-            raise RuntimeError("Safe slideshow retry failed validation: " + render_reason)
-        print("SAFE SLIDESHOW RETRY PASSED:", render_reason)
+            raise RuntimeError("Safe single-image render retry failed validation: " + render_reason)
+        print("SAFE SINGLE-IMAGE RENDER RETRY PASSED:", render_reason)
     else:
         print("RENDER VALIDATION PASSED:", render_reason)
     print("VIDEO CREATED:", video_path)
