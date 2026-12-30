@@ -1,0 +1,81 @@
+diff --git a/src/cinematic.py b/src/cinematic.py
+index ece6c84..3d28550 100644
+--- a/src/cinematic.py
++++ b/src/cinematic.py
+@@ -119,20 +119,38 @@ def clock(t):
+     return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
+ 
+ 
++def captions(text, start, end, style, tall):
++    """Short caption groups with the spoken word highlighted (timing estimated from word length)."""
++    words = text.replace("{", "(").replace("}", ")").split()
++    size = 3 if tall else 6
++    weights = [len(w) + (6 if w[-1] in ".!?" else 3 if w[-1] in ",;:" else 2) for w in words]
++    step, t, lines = (end - start) / sum(weights), start, []
++    for i, word in enumerate(words):
++        first = i - i % size
++        shown = " ".join(
++            f"{{\\1c{style['accent']}&}}{w}{{\\1c&H00FFFFFF&}}" if first + j == i else w
++            for j, w in enumerate(words[first:first + size]))
++        pop = "{\\fscx88\\fscy88\\t(0,110,\\fscx100\\fscy100)}" if i == first else ""
++        until = end if i == len(words) - 1 else t + weights[i] * step
++        lines.append(f"Dialogue: 0,{clock(t)},{clock(until)},Sub,{pop}{shown}")
++        t = until
++    return lines
++
++
+ def write_ass(path, w, h, style, title, text, start, end, placeholder):
+     tall = h > w
+-    sub, head = (66, 96) if tall else (52, 80)
++    sub, head = (88, 96) if tall else (60, 80)
+     lines = [
+         "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {w}", f"PlayResY: {h}", "WrapStyle: 0",
+         "[V4+ Styles]",
+         "Format: Name,Fontname,Fontsize,PrimaryColour,OutlineColour,BackColour,Bold,BorderStyle,"
+         "Outline,Shadow,Alignment,MarginL,MarginR,MarginV",
+-        f"Style: Sub,{style['font']},{sub},&H00FFFFFF,&H00000000,&H80000000,1,1,4,2,2,90,90,"
+-        f"{360 if tall else 80}",
++        f"Style: Sub,{style['font']},{sub},&H00FFFFFF,&H00000000,&H80000000,1,1,6,2,2,90,90,"
++        f"{520 if tall else 90}",
+         f"Style: Head,{style['font']},{head},&H00FFFFFF,&H00000000,&H80000000,1,1,3,3,8,90,90,0",
+         f"Style: Small,{style['font']},30,{style['accent']},&H00000000,&H80000000,1,1,2,0,7,50,50,50",
+         "[Events]", "Format: Layer,Start,End,Style,Text",
+-        f"Dialogue: 0,{clock(start)},{clock(end)},Sub,{{\\fad(120,120)}}{text}",
++        *captions(text, start, end, style, tall),
+         f"Dialogue: 0,{clock(0)},{clock(end + FADE)},Small,USA AI EXPLAINED",
+     ]
+     if title:  # animated title: rises, fades in, accent rule wipes open
+@@ -152,9 +170,12 @@ def write_ass(path, w, h, style, title, text, start, end, placeholder):
+ def render_scene(n, clip, w, h, style, length):
+     """Camera drift, grade, titles and dip transitions for one scene."""
+     big_w, big_h = int(w * 1.12) // 2 * 2, int(h * 1.12) // 2 * 2
++    zoom = f"t/{length:.3f}" if n % 2 == 0 else f"(1-t/{length:.3f})"  # push in, then pull out
+     pan = f"t/{length:.3f}" if n % 2 == 0 else f"(1-t/{length:.3f})"
+     vf = (f"fps={FPS},scale={big_w}:{big_h}:force_original_aspect_ratio=increase,"
+-          f"crop={w}:{h}:x='(iw-ow)*{pan}':y='(ih-oh)*(0.3+0.4*{pan})',setsar=1,"
++          f"crop={big_w}:{big_h},"
++          f"scale=w='trunc(iw*(1+0.07*{zoom})/2)*2':h=-2:eval=frame,"
++          f"crop={w}:{h}:x='(iw-ow)*{pan}':y='(ih-oh)/2',setsar=1,"
+           f"{style['grade']},subtitles=scene{n}.ass,"
+           f"fade=t=in:d={FADE}:color={style['fade']},"
+           f"fade=t=out:st={length - FADE:.3f}:d={FADE}:color={style['fade']},format=yuv420p")
+@@ -207,8 +228,18 @@ def main():
+     (OUT / "scenes.txt").write_text("".join(f"file 'scene{n}.mp4'\n" for n in range(len(audio))))
+     (OUT / f"{name}.srt").write_text("\n".join(srt), encoding="utf-8")
+     (OUT / f"{name}_credits.json").write_text(json.dumps(credits, indent=2), encoding="utf-8")
++    music = ROOT / f"assets/music/{args.style}.mp3"  # optional, must be licensed for your use
++    if music.exists():  # music dips automatically while the narrator speaks
++        extra = ["-stream_loop", "-1", "-i", str(music)]
++        mix = ["-filter_complex",
++               "[1:a]aresample=48000,asplit[v][key];[2:a]aresample=48000,volume=0.22[m];"
++               "[m][key]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=400[duck];"
++               "[v][duck]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5[a]",
++               "-map", "0:v", "-map", "[a]"]
++    else:
++        extra, mix = [], ["-af", "loudnorm=I=-14:TP=-1.5"]
+     run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-i", "scenes.txt",
+-         "-i", "narration.wav", "-c:v", "copy", "-af", "loudnorm=I=-14:TP=-1.5", "-ar", "48000",
++         "-i", "narration.wav", *extra, "-c:v", "copy", *mix, "-ar", "48000",
+          "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-t", f"{offset:.3f}",
+          f"{name}.mp4"])
+     info = probe(OUT / f"{name}.mp4")
