@@ -1,4 +1,4 @@
-import os, re, json, time, asyncio, subprocess
+import os, re, json, time, asyncio, subprocess, traceback
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 import requests, edge_tts
@@ -1077,7 +1077,9 @@ def create(source,items,offset):
             if fetch_clip(c,p) and duration(p)>0:
                 clips.append(p); used.append(c); used_asset_ids.add(asset_id)
             if len(clips)>=4: break
-        except Exception as e: log(source,"clip rejected",type(e).__name__,str(e)[:120])
+        except Exception as e:
+            log(source,"clip rejected",type(e).__name__,str(e)[:120])
+            log(source,"clip rejection traceback:",traceback.format_exc()[-5000:])
     if len(clips)<3:
         log(source,"skipped: at least 3 distinct rights-cleared footage assets are required; found",len(clips))
         return None
