@@ -1083,7 +1083,9 @@ def create(source,items,offset):
     if len(clips)<3:
         log(source,"skipped: at least 3 distinct rights-cleared footage assets are required; found",len(clips))
         return None
-    # Sequence official footage in the order its subject matter appears in the narration.\n    clips=align_footage_to_narration(clips,used,narration)\n    video=render(source,item,clips,narration)
+    # Sequence official footage in the order its subject matter appears in the narration.
+    clips=align_footage_to_narration(clips,used,narration)
+    video=render(source,item,clips,narration)
     thumbnail=make_thumbnail(clips[0],item,video.with_suffix(".jpg"))
     sources=[{"title":x["title"],"url":x.get("url",""),"credit":x.get("credit","")} for x in used]
     # Build factual, topic-specific SEO metadata before any upload.
